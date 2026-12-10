@@ -29,6 +29,9 @@ const defaults = () => ({
     90,
     Math.max(0, num(process.env.CANDY_MAX_REDEEM_PERCENT, 50)),
   ),
+  walletTopupEnabled: true,
+  walletMinTopup: num(process.env.WALLET_MIN_TOPUP, 100),
+  walletMaxBalance: num(process.env.WALLET_MAX_BALANCE, 10000),
   whatsapp: process.env.STORE_WHATSAPP || "",
   announcements: [],
   heroSlides: [

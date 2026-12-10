@@ -72,6 +72,43 @@ export const useCart = create(
   ),
 );
 
+// ── Save for later (kept on this device, like the bag) ─────────
+// Lines have the same shape as bag lines, so moving between the two is just a copy.
+export const useSaved = create(
+  persist(
+    (set, get) => ({
+      items: [],
+      add: (lines) => {
+        const items = [...get().items];
+        for (const l of lines) {
+          const at = items.findIndex((i) => i.key === l.key);
+          if (at >= 0) items[at] = { ...items[at], qty: Math.min(l.max || 10, items[at].qty + l.qty) };
+          else items.unshift(l);
+        }
+        set({ items });
+      },
+      remove: (key) => set({ items: get().items.filter((i) => i.key !== key) }),
+      // put a saved line back in the bag (adds to the quantity if it is already there)
+      moveToBag: (key) => {
+        const line = get().items.find((i) => i.key === key);
+        if (!line) return false;
+        const cart = useCart.getState();
+        const found = cart.items.find((i) => i.key === key);
+        const max = Math.min(10, line.max || 10);
+        useCart.setState({
+          items: found
+            ? cart.items.map((i) => (i.key === key ? { ...i, qty: Math.min(max, i.qty + line.qty), max } : i))
+            : [...cart.items, { ...line, qty: Math.min(max, line.qty), max }],
+          coupon: null,
+        });
+        set({ items: get().items.filter((i) => i.key !== key) });
+        return true;
+      },
+    }),
+    { name: "shyfly-saved", version: 1 },
+  ),
+);
+
 // ── Wishlist (guest-local, merged to account on login) ─────────
 export const useWishlist = create(
   persist(

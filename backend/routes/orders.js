@@ -50,7 +50,7 @@ router.post(
       .matches(/^\d{6}$/)
       .withMessage("Enter a valid 6-digit pincode"),
     body("paymentMethod")
-      .isIn(["cod", "razorpay"])
+      .isIn(["cod", "razorpay", "wallet"])
       .withMessage("Choose a payment method"),
   ],
   validate,

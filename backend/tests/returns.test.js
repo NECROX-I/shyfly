@@ -62,3 +62,40 @@ test("returns: candies already refunded by a cancellation can't be given back ag
   mk({ candyRefunded: true });
   assert.match((await put({ candyRefund: 10 })).err.message, /No candies are left/);
 });
+
+// ── 💳 Shyfly Pay: the wallet-paid part of a refund goes back to the wallet first ──
+const wallet = require("../utils/wallet");
+const wcredits = [];
+wallet.credit = async (...a) => { wcredits.push(a); return 1; };
+
+test("returns: refund on a part-wallet order → wallet part to Shyfly Pay, the rest to the original method", async () => {
+  wcredits.length = 0;
+  const o = mk({ walletUsed: 300, walletRefunded: 0, candyUsed: 0 });
+  const r = await put({ status: "approved", refund: true, refundAmount: 500 });
+  assert.equal(r.err, null);
+  assert.equal(wcredits.length, 1);
+  assert.deepEqual(wcredits[0].slice(0, 3), ["u1", 300, "refund"]);
+  assert.equal(o.walletRefunded, 300);
+  assert.equal(o.payment.refundedAmount, 500);
+  assert.match(rr.history.at(-1).note, /₹200 refunded manually.*₹300 returned to Shyfly Pay/);
+  // a second refund of ₹200 → wallet part is used up, nothing more goes to the wallet
+  const r2 = await put({ refund: true, refundAmount: 200 });
+  assert.equal(r2.err, null);
+  assert.equal(wcredits.length, 1);
+  assert.equal(o.walletRefunded, 300);
+});
+test("returns: fully wallet-paid order → the whole refund goes to the wallet, never to Razorpay", async () => {
+  wcredits.length = 0;
+  const o = mk({ walletUsed: 1000, walletRefunded: 0, candyUsed: 0, payment: { method: "wallet", status: "paid" } });
+  const r = await put({ status: "approved", refund: true, refundAmount: 1000 });
+  assert.equal(r.err, null);
+  assert.deepEqual(wcredits[0].slice(0, 3), ["u1", 1000, "refund"]);
+  assert.equal(o.payment.status, "refunded");
+  assert.doesNotMatch(rr.history.at(-1).note, /original payment method|manually/);
+});
+test("returns: can't refund more than the order total", async () => {
+  mk({ walletUsed: 300, candyUsed: 0 });
+  wcredits.length = 0;
+  assert.match((await put({ refund: true, refundAmount: 1200 })).err.message, /exceeds the order total/);
+  assert.equal(wcredits.length, 0);
+});

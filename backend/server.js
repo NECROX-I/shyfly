@@ -40,6 +40,7 @@ app.use('/sitemap.xml', require('./routes/sitemap'));
 app.use('/api/auth', (req, res, next) => (['/login', '/register', '/forgot-password', '/reset-password'].includes(req.path) ? authLimiter(req, res, next) : next()), require('./routes/auth'));
 app.use('/api/products', require('./routes/catalog'));
 app.use('/api/orders', require('./routes/orders'));
+app.use('/api/wallet', require('./routes/wallet'));
 app.use('/api/admin', require('./routes/admin'));
 app.use('/api/store', require('./routes/misc'));
 

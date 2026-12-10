@@ -3,16 +3,17 @@ import { FaWhatsapp } from 'react-icons/fa'
 import { FiCheck, FiGlobe } from 'react-icons/fi'
 import SEO from '../components/SEO'
 import { useConfig } from '../lib/hooks'
-import { ASSIST_SERVICES, ASSIST_STATEMENT, ASSIST_TERMS, assistLink } from '../lib/assist'
+import { ASSIST_AUDIENCE, ASSIST_SERVICES, ASSIST_STATEMENT, ASSIST_TERMS, assistLink } from '../lib/assist'
 
 export default function Assistance() {
   const { whatsapp, loaded } = useConfig()
   return (
     <div className="container-x max-w-4xl py-6 sm:py-14">
-      <SEO title="Assistance" description="Shyfly Assistance — shopping, hospital, digital and daily-errand help for senior citizens and anyone who needs a hand. All assistance is provided online only." />
+      <SEO title="Assistance" description="Shyfly Assistance — shopping, hospital, digital and daily-errand help for senior citizens. All assistance is provided online only." />
       <p className="eyebrow">Assistance</p>
       <h1 className="h-section mt-2">A helping hand, online</h1>
-      <p className="mt-3 max-w-2xl text-[16px] leading-relaxed text-plum-900/80">Senior citizens, parents, anyone who finds things online tricky — tell us what you need and we’ll guide you step by step on WhatsApp.</p>
+      <p className="mt-3 inline-flex items-center gap-2 rounded-full bg-blush px-4 py-2 text-[15px] font-semibold text-plum-800">👵 {ASSIST_AUDIENCE}</p>
+      <p className="mt-3 max-w-2xl text-[16px] leading-relaxed text-plum-900/80">Tell us what you need and we’ll guide you step by step on WhatsApp.</p>
 
       <div className="mt-6 flex items-start gap-3 rounded-3xl bg-gradient-to-br from-plum-800 to-rose-500 p-5 text-white shadow-soft sm:items-center sm:p-6">
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/20"><FiGlobe size={20} /></span>

@@ -12,6 +12,8 @@ import { authAPI } from "../services/api";
 import { useAuth } from "../store";
 import { errMsg } from "../lib/format";
 import { Butterfly } from "../lib/art";
+import { useConfig } from "../lib/hooks";
+import OtpLogin from "../components/OtpLogin";
 
 export default function Login() {
   const nav = useNavigate();
@@ -31,7 +33,18 @@ export default function Login() {
     ref: refFromLink, // 🍬 friend's referral code (from ?ref=CODE link or typed)
   });
   const [busy, setBusy] = useState(false);
+  const cfg = useConfig();
+  const [via, setVia] = useState("password"); // login method: password | otp (OTP only when an SMS provider is set up on the server)
+  const otpOn = !!cfg.otpLogin && mode === "login";
   if (user) return <Navigate to={state?.from || "/account"} replace />;
+  const done = (data) => {
+    login(data.user, data.token);
+    toast.success(
+      `Welcome${data.user.name ? ", " + data.user.name.split(" ")[0] : ""} 💗` +
+        (data.candyBonus ? `  +${data.candyBonus} candies 🍬` : ""),
+    );
+    nav(state?.from || "/account", { replace: true });
+  };
   const submit = async (e) => {
     e.preventDefault();
     if (mode === "register" && !/^[6-9]\d{9}$/.test(f.phone))
@@ -51,12 +64,7 @@ export default function Login() {
               password: f.password,
               referralCode: f.ref.trim() || undefined,
             });
-      login(r.data.user, r.data.token);
-      toast.success(
-        `Welcome${r.data.user.name ? ", " + r.data.user.name.split(" ")[0] : ""} 💗` +
-          (r.data.candyBonus ? `  +${r.data.candyBonus} candies 🍬` : ""),
-      );
-      nav(state?.from || "/account", { replace: true });
+      done(r.data);
     } catch (err) {
       toast.error(errMsg(err));
     } finally {
@@ -78,7 +86,7 @@ export default function Login() {
           Save your wishlist, track orders and check out faster.
         </p>
       </div>
-      <form onSubmit={submit} className="self-center">
+      <div className="self-center">
         <h1 className="font-display text-[34px] font-semibold text-plum-800 sm:text-5xl">
           {mode === "login" ? "Welcome back" : "Create account"}
         </h1>
@@ -94,6 +102,18 @@ export default function Login() {
             order. It takes 20 seconds, and your bag is saved.
           </p>
         )}
+        {otpOn && (
+          <div role="tablist" aria-label="Login method" className="mt-6 grid grid-cols-2 rounded-full bg-blush p-1">
+            {[["password", "Password"], ["otp", "Mobile OTP"]].map(([k, l]) => (
+              <button key={k} type="button" role="tab" aria-selected={via === k} onClick={() => setVia(k)}
+                className={`min-h-[42px] rounded-full text-sm font-semibold transition ${via === k ? "bg-plum-700 text-white shadow-soft" : "text-plum-800 hover:text-rose-500"}`}>{l}</button>
+            ))}
+          </div>
+        )}
+        {otpOn && via === "otp" ? (
+          <OtpLogin refCode={refFromLink} onDone={done} />
+        ) : (
+        <form onSubmit={submit}>
         <div className="mt-6 space-y-4">
           {mode === "register" && (
             <>
@@ -194,6 +214,8 @@ export default function Login() {
         <button disabled={busy} className="btn-plum btn-sheen mt-6 w-full">
           {busy ? "Please wait…" : mode === "login" ? "Log in" : "Sign up"}
         </button>
+        </form>
+        )}
         <p className="mt-5 text-center text-sm text-plum-800/70">
           {mode === "login" ? "New to Shyfly?" : "Already have an account?"}{" "}
           <button
@@ -204,7 +226,7 @@ export default function Login() {
             {mode === "login" ? "Create an account" : "Log in"}
           </button>
         </p>
-      </form>
+      </div>
     </div>
   );
 }

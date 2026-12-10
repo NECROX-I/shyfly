@@ -146,7 +146,7 @@ export default function Navbar() {
             <div className="ml-auto flex items-center gap-0.5 min-[360px]:gap-1 sm:gap-2 lg:ml-0">
               <Link to="/track" className="hidden items-center gap-1.5 rounded-full px-3 py-2 text-[12px] uppercase tracking-[.16em] text-plum-800 transition hover:bg-plum-50 xl:flex"><FiTruck size={17} /> Track</Link>
               {typeof user?.candies === 'number' && (
-                <Link key={user.candies} to="/account?tab=candy" aria-label={`${user.candies} candies — open My Candy`} className="inline-flex h-8 shrink-0 animate-pop items-center gap-0.5 rounded-full bg-blush px-2 text-[13px] min-[360px]:gap-1 min-[360px]:px-2.5 font-semibold tabular-nums text-plum-800 transition hover:text-rose-500 lg:hidden">
+                <Link key={user.candies} to="/account?tab=wallet&sub=candy" aria-label={`${user.candies} candies — open My Candy`} className="inline-flex h-8 shrink-0 animate-pop items-center gap-0.5 rounded-full bg-blush px-2 text-[13px] min-[360px]:gap-1 min-[360px]:px-2.5 font-semibold tabular-nums text-plum-800 transition hover:text-rose-500 lg:hidden">
                   <span aria-hidden="true" className="text-[15px] leading-none">🍬</span>{candyLabel(user.candies)}
                 </Link>
               )}

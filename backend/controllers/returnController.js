@@ -7,6 +7,7 @@ const { getSettings } = require("../utils/settings");
 const { restock, rzp, rzpEnabled, withReturns } = require("./orderController");
 const mail = require("../utils/email");
 const candy = require("../utils/candy");
+const wallet = require("../utils/wallet");
 
 // ── Customer: request a return / exchange ──────────────────────
 exports.requestReturn = asyncHandler(async (req, res) => {
@@ -84,7 +85,7 @@ exports.listReturns = asyncHandler(async (req, res) => {
   const returns = await ReturnRequest.find(match)
     .sort({ createdAt: -1 })
     .limit(200)
-    .populate("order", "total payment status candyUsed candyReturned candyRefunded user");
+    .populate("order", "total payment status candyUsed candyReturned candyRefunded walletUsed walletRefunded user");
   res.json({ success: true, returns });
 });
 
@@ -116,6 +117,7 @@ exports.updateReturn = asyncHandler(async (req, res) => {
   }
 
   let note = rr.adminNote;
+  let walletBack = 0;
   if (refund) {
     const amount = Math.round(Number(refundAmount) || 0);
     if (amount <= 0) throw new ApiError(400, "Enter a refund amount");
@@ -125,27 +127,38 @@ exports.updateReturn = asyncHandler(async (req, res) => {
         400,
         `Refund exceeds the order total (already refunded ₹${already})`,
       );
-    if (
-      order.payment.method === "razorpay" &&
-      order.payment.razorpayPaymentId
-    ) {
-      if (!rzpEnabled())
-        throw new ApiError(400, "Razorpay keys are not configured");
-      try {
-        const r = await rzp().payments.refund(order.payment.razorpayPaymentId, {
-          amount: amount * 100,
-          notes: { order: order.orderNumber, return: String(rr._id) },
-        });
-        order.payment.refundId = r.id;
-        note = `Refund of ₹${amount} sent to original payment method (${r.id})`;
-      } catch (e) {
-        throw new ApiError(
-          400,
-          e?.error?.description || e.message || "Razorpay refund failed",
-        );
+    // 💳 the part that was paid with Shyfly Pay goes back to the wallet first (instant); the rest to the original method
+    const split = wallet.splitRefund(order, amount);
+    walletBack = split.toWallet;
+    if (walletBack > 0 && !order.user)
+      throw new ApiError(400, "This order was placed as a guest — no Shyfly Pay wallet to credit");
+    if (split.toOriginal > 0) {
+      if (
+        order.payment.method === "razorpay" &&
+        order.payment.razorpayPaymentId
+      ) {
+        if (!rzpEnabled())
+          throw new ApiError(400, "Razorpay keys are not configured");
+        try {
+          const r = await rzp().payments.refund(order.payment.razorpayPaymentId, {
+            amount: split.toOriginal * 100,
+            notes: { order: order.orderNumber, return: String(rr._id) },
+          });
+          order.payment.refundId = r.id;
+          note = `Refund of ₹${split.toOriginal} sent to original payment method (${r.id})`;
+        } catch (e) {
+          throw new ApiError(
+            400,
+            e?.error?.description || e.message || "Razorpay refund failed",
+          );
+        }
+      } else {
+        note = `₹${split.toOriginal} refunded manually (Cash on Delivery order)`;
       }
-    } else {
-      note = `₹${amount} refunded manually (Cash on Delivery order)`;
+    }
+    if (walletBack > 0) {
+      order.walletRefunded = (order.walletRefunded || 0) + walletBack;
+      note = (note ? note + " · " : "") + `₹${walletBack} returned to Shyfly Pay`;
     }
     order.payment.refundedAmount = already + amount;
     order.payment.refundedAt = new Date();
@@ -194,7 +207,9 @@ exports.updateReturn = asyncHandler(async (req, res) => {
   await rr.save();
   if (candyBack > 0)
     await candy.credit(order.user, candyBack, "refund", `Return on order ${order.orderNumber}`, order);
-  res.locals.audit = `Return ${order.orderNumber}: ${rr.status}${refund ? `, refunded ₹${refundAmount}` : ""}${candyBack ? `, ${candyBack} candies back` : ""}`;
+  if (walletBack > 0)
+    await wallet.credit(order.user, walletBack, "refund", `Return on order ${order.orderNumber}`, order);
+  res.locals.audit = `Return ${order.orderNumber}: ${rr.status}${refund ? `, refunded ₹${refundAmount}` : ""}${candyBack ? `, ${candyBack} candies back` : ""}${walletBack ? `, ₹${walletBack} to Shyfly Pay` : ""}`;
   mail.sendReturnUpdate && mail.sendReturnUpdate(rr);
   res.json({ success: true, returnRequest: rr });
 });

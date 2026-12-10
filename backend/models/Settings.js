@@ -15,6 +15,10 @@ const settingsSchema = new mongoose.Schema(
     candySignupBonus: Number,
     candyReferralBonus: Number,
     candyMaxRedeemPercent: Number,
+    // 💳 Shyfly Pay wallet (top-ups can be switched off; spending an existing balance always works)
+    walletTopupEnabled: Boolean,
+    walletMinTopup: Number,
+    walletMaxBalance: Number,
     // where new-order / return / contact alerts are emailed (falls back to ADMIN_NOTIFY_EMAIL)
     notifyEmail: String,
     // delivery promise

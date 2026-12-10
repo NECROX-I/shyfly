@@ -1,8 +1,14 @@
 const router = require("express").Router();
 const { body } = require("express-validator");
+const rateLimit = require("express-rate-limit");
 const validate = require("../middleware/validate");
 const { protect } = require("../middleware/auth");
 const c = require("../controllers/authController");
+const otp = require("../controllers/otpController");
+
+// OTP endpoints cost money (SMS) and can be brute-forced, so they get their own, tighter, per-IP limits
+const otpSendLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10, message: { success: false, message: "Too many code requests, try again in a few minutes" } });
+const otpVerifyLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, message: { success: false, message: "Too many attempts, try again in a few minutes" } });
 
 router.post(
   "/register",
@@ -34,6 +40,21 @@ router.post(
   ],
   validate,
   c.login,
+);
+
+router.post("/otp/send", otpSendLimiter, [body("phone").notEmpty().withMessage("Enter your mobile number")], validate, otp.send);
+router.post("/otp/verify", otpVerifyLimiter, [body("phone").notEmpty(), body("code").notEmpty().withMessage("Enter the 6-digit code")], validate, otp.verify);
+router.post(
+  "/otp/complete",
+  otpVerifyLimiter,
+  [
+    body("signupToken").notEmpty(),
+    body("name").trim().notEmpty().withMessage("Name is required").isLength({ max: 80 }),
+    body("email").isEmail().withMessage("Enter a valid email").normalizeEmail(),
+    body("referralCode").optional({ checkFalsy: true }).isString().isLength({ max: 20 }),
+  ],
+  validate,
+  otp.complete,
 );
 
 router.post(

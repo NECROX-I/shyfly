@@ -113,7 +113,7 @@ exports.stats = asyncHandler(async (req, res) => {
       ]),
       User.aggregate([
         { $match: { role: "customer" } },
-        { $group: { _id: null, candies: { $sum: "$candies" } } },
+        { $group: { _id: null, candies: { $sum: "$candies" }, wallet: { $sum: "$wallet" } } },
       ]),
     ]),
   ]);
@@ -136,6 +136,7 @@ exports.stats = asyncHandler(async (req, res) => {
       grossSales: totals[0]?.gross || 0, // everything booked on live orders
       refunded: money[0][0]?.refunded || 0,
       candiesInCirculation: money[1][0]?.candies || 0,
+      walletBalances: money[1][0]?.wallet || 0, // 💳 Shyfly Pay money customers are holding (owed to them as store credit)
       orders: totals[0]?.orders || 0,
       customers: counts[0],
       products: counts[1],
@@ -716,6 +717,16 @@ exports.updateSettings = asyncHandler(async (req, res) => {
         throw new ApiError(400, "Candies can pay at most 90% of an order");
       set[k] = n;
     }
+  // 💳 Shyfly Pay
+  if (typeof b.walletTopupEnabled === "boolean") set.walletTopupEnabled = b.walletTopupEnabled;
+  for (const k of ["walletMinTopup", "walletMaxBalance"])
+    if (b[k] !== undefined && b[k] !== "") {
+      const n = Math.floor(Number(b[k]));
+      if (!Number.isFinite(n) || n < (k === "walletMinTopup" ? 1 : 0) || n > 1000000) throw new ApiError(400, `Invalid ${k === "walletMinTopup" ? "minimum top-up" : "maximum wallet balance"}`);
+      set[k] = n;
+    }
+  if (set.walletMinTopup !== undefined && set.walletMaxBalance !== undefined && set.walletMinTopup > set.walletMaxBalance)
+    throw new ApiError(400, "Minimum top-up cannot be more than the maximum wallet balance");
   if (typeof b.notifyEmail === "string") {
     const em = b.notifyEmail.trim().toLowerCase();
     if (em && !/^\S+@\S+\.\S+$/.test(em)) throw new ApiError(400, "Enter a valid alert email");
@@ -860,7 +871,10 @@ exports.refundOrder = asyncHandler(async (req, res) => {
     throw new ApiError(400, "This order has no refundable payment");
   if (!rzpEnabled())
     throw new ApiError(400, "Razorpay keys are not configured");
-  const amount = Math.min(Number(req.body.amount) || order.total, order.total);
+  // 💳 the part paid with Shyfly Pay is refunded to the wallet (automatically on cancel); this button handles the online part
+  const online = Math.max(0, order.total - (order.walletUsed || 0));
+  if (online === 0) throw new ApiError(400, "This order was paid entirely with Shyfly Pay — nothing to refund online.");
+  const amount = Math.min(Number(req.body.amount) || online, online);
   try {
     const r = await rzp().payments.refund(order.payment.razorpayPaymentId, {
       amount: Math.round(amount * 100),
@@ -872,7 +886,7 @@ exports.refundOrder = asyncHandler(async (req, res) => {
     order.payment.status = "refunded";
     order.payment.refundId = r.id;
     order.payment.refundedAt = new Date();
-    order.payment.refundedAmount = amount;
+    order.payment.refundedAmount = (order.walletRefunded || 0) + amount;
     order.timeline.push({
       status: order.status,
       note: `Refund of ₹${amount} initiated (${r.id})`,
@@ -1047,6 +1061,8 @@ exports.backup = asyncHandler(async (req, res) => {
     coupons: await Coupon.find().lean(),
     reviews: await Review.find().lean(),
     candytransactions: await CandyTransaction.find().lean(),
+    wallettransactions: await require("../models/WalletTransaction").find().lean(),
+    wallettopups: await require("../models/WalletTopup").find().lean(),
     contactmessages: await ContactMessage.find().lean(),
     users: await User.find()
       .select("-password -resetTokenHash -resetExpires")

@@ -33,6 +33,7 @@ export const Stars = ({ n }) => (
   </span>
 )
 
+export const WALLET_TYPE = { topup: 'Added money', spend: 'Used on an order', refund: 'Refund', admin: 'Store adjustment' }
 export const CANDY_TYPE = {
   signup: 'Welcome bonus',
   referral_bonus: 'Joined with a code',

@@ -94,7 +94,7 @@ exports.buildInvoicePdf = (order, store = {}) =>
       .fillColor(MUTED)
       .fontSize(9.5)
       .text(
-        `Payment: ${order.payment.method === "cod" ? "Cash on Delivery" : order.payment.method === "manual" ? "Paid directly to the store" : "Paid online (Razorpay)"}  ·  Status: ${String(order.payment.status).replace("_", " ")}`,
+        `Payment: ${{ cod: "Cash on Delivery", manual: "Paid directly to the store", wallet: "Paid with Shyfly Pay" }[order.payment.method] || "Paid online (Razorpay)"}${order.walletUsed > 0 && order.payment.method !== "wallet" ? ` + ${inr(order.walletUsed)} from Shyfly Pay` : ""}  ·  Status: ${String(order.payment.status).replace("_", " ")}`,
         L,
         y,
       );
@@ -207,6 +207,10 @@ exports.buildInvoicePdf = (order, store = {}) =>
       .stroke();
     y += 6;
     row("Total", inr(order.total), true);
+    if (order.walletUsed > 0 && order.payment.method !== "wallet") {
+      row("Paid from Shyfly Pay", inr(order.walletUsed));
+      row("Balance to pay", inr(order.total - order.walletUsed));
+    }
 
     doc
       .font("r")

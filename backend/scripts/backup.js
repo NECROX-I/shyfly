@@ -14,6 +14,8 @@ const connect = require("./_db");
     "coupons",
     "reviews",
     "candytransactions",
+    "wallettransactions",
+    "wallettopups",
     "contactmessages",
     "users",
   ];

@@ -85,11 +85,13 @@ export default function Invoice() {
             Payment
           </p>
           <p className="mt-1">
-            {o.payment.method === "cod"
-              ? "Cash on Delivery"
-              : o.payment.method === "manual"
-                ? "Paid directly to the store"
-                : "Paid online (Razorpay)"}
+            {o.payment.method === "wallet"
+              ? "Paid with Shyfly Pay"
+              : o.payment.method === "cod"
+                ? "Cash on Delivery"
+                : o.payment.method === "manual"
+                  ? "Paid directly to the store"
+                  : "Paid online (Razorpay)"}
           </p>
           <p className="capitalize">
             Status: {o.payment.status.replace("_", " ")}
@@ -154,6 +156,20 @@ export default function Invoice() {
           <dt>Total</dt>
           <dd>{inr(o.total)}</dd>
         </div>
+        {o.walletUsed > 0 && (
+          <>
+            <div className="flex justify-between">
+              <dt>Paid with Shyfly Pay</dt>
+              <dd>− {inr(o.walletUsed)}</dd>
+            </div>
+            {o.total - o.walletUsed > 0 && (
+              <div className="flex justify-between font-semibold">
+                <dt>{o.payment.method === "cod" ? "To pay on delivery" : "Paid online"}</dt>
+                <dd>{inr(o.total - o.walletUsed)}</dd>
+              </div>
+            )}
+          </>
+        )}
       </dl>
       <p className="mt-8 text-xs text-plum-700/70">
         All prices are in INR and inclusive of applicable taxes. This is a

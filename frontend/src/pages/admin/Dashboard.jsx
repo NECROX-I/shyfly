@@ -27,6 +27,7 @@ export default function Dashboard() {
     <div className="space-y-8">
       <h1 className="font-display text-3xl font-semibold leading-tight text-plum-800 sm:text-4xl lg:text-5xl">Dashboard</h1>
       {r.totals.openReturns > 0 && <Link to="/admin/returns" className="flex items-center justify-between rounded-2xl bg-amber-50 p-4 text-amber-800"><span><b>{r.totals.openReturns}</b> return / exchange request{r.totals.openReturns > 1 ? 's' : ''} waiting for review</span><span className="underline">Review</span></Link>}
+      {(t.walletBalances || 0) > 0 && <Link to="/admin/customers" className="flex items-center justify-between gap-3 rounded-2xl bg-blush p-4 text-plum-800"><span>💳 <b>{inr(t.walletBalances)}</b> is held in customers’ Shyfly Pay wallets</span><span className="shrink-0 underline">Customers</span></Link>}
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">{cards.map(([l, v, I, to, sub]) => <Link key={l} to={to} className="min-w-0 rounded-3xl bg-white p-4 shadow-soft transition hover:-translate-y-0.5 sm:p-5"><span className="grid h-11 w-11 place-items-center rounded-full bg-blush text-rose-500"><I size={20} /></span><p className="mt-3 text-sm text-plum-700/60 sm:mt-4">{l}</p><p className="font-display text-[1.65rem] font-semibold leading-tight text-plum-800 [overflow-wrap:anywhere] sm:text-4xl">{v}</p>{sub && <p className="mt-0.5 text-xs text-plum-700/50">{sub}</p>}</Link>)}</div>
       <div className="grid gap-6 xl:grid-cols-3">
         <div className="rounded-3xl bg-white p-6 shadow-soft xl:col-span-2">

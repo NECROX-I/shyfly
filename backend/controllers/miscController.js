@@ -19,6 +19,8 @@ exports.storeConfig = asyncHandler(async (req, res) => {
       shippingFee: S.shippingFee,
       codFee: 0,
       candy: (({ rate, maxRedeemPercent, referralBonus, signupBonus }) => ({ rate, maxRedeemPercent, referralBonus, signupBonus }))(require("../utils/candy").rulesFrom(S)),
+      wallet: (({ topupEnabled, minTopup, maxBalance }) => ({ topupEnabled, minTopup, maxBalance }))(require("../utils/wallet").rulesFrom(S)),
+      otpLogin: require("../utils/sms").enabled(), // false until an SMS provider is set up → the Login page hides the OTP option
       codMax: S.codMax,
       codEnabled: S.codEnabled,
       returnWindowDays: S.returnWindowDays,

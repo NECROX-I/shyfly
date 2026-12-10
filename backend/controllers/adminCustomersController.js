@@ -5,10 +5,12 @@ const User = require("../models/User");
 const Order = require("../models/Order");
 const Review = require("../models/Review");
 const CandyTransaction = require("../models/CandyTransaction");
+const WalletTransaction = require("../models/WalletTransaction");
 const asyncHandler = require("../utils/asyncHandler");
 const ApiError = require("../utils/ApiError");
 const { escapeRegex } = require("../utils/pricing");
 const candy = require("../utils/candy");
+const wallet = require("../utils/wallet");
 const mail = require("../utils/email");
 const reviewsUtil = require("../utils/reviews");
 
@@ -66,20 +68,21 @@ exports.list = asyncHandler(async (req, res) => {
   if (req.query.status === "active") match.isActive = true;
   if (req.query.status === "blocked") match.isActive = false;
   if (req.query.candies === "has") match.candies = { $gt: 0 };
+  if (req.query.wallet === "has") match.wallet = { $gt: 0 };
   if (q) {
     const rx = new RegExp(escapeRegex(q), "i");
     match.$or = [{ name: rx }, { email: rx }, { phone: rx }, { referralCode: rx }];
   }
-  const sort = { recent: { createdAt: -1 }, candies: { candies: -1, createdAt: -1 }, name: { name: 1 } }[req.query.sort] || { createdAt: -1 };
+  const sort = { recent: { createdAt: -1 }, candies: { candies: -1, createdAt: -1 }, wallet: { wallet: -1, createdAt: -1 }, name: { name: 1 } }[req.query.sort] || { createdAt: -1 };
   const [users, total, blocked, circ] = await Promise.all([
     User.find(match)
       .sort(sort)
       .skip((page - 1) * PAGE)
       .limit(PAGE)
-      .select("name email phone createdAt isActive candies referralCode adminNote"),
+      .select("name email phone createdAt isActive candies wallet referralCode adminNote"),
     User.countDocuments(match),
     User.countDocuments({ role: "customer", isActive: false }),
-    User.aggregate([{ $match: { role: "customer" } }, { $group: { _id: null, candies: { $sum: "$candies" }, n: { $sum: 1 } } }]),
+    User.aggregate([{ $match: { role: "customer" } }, { $group: { _id: null, candies: { $sum: "$candies" }, wallet: { $sum: "$wallet" }, n: { $sum: 1 } } }]),
   ]);
   const spend = users.length
     ? await Order.aggregate([
@@ -100,7 +103,7 @@ exports.list = asyncHandler(async (req, res) => {
     total,
     pages: Math.ceil(total / PAGE),
     page,
-    summary: { all: circ[0]?.n || 0, blocked, candiesInCirculation: circ[0]?.candies || 0 },
+    summary: { all: circ[0]?.n || 0, blocked, candiesInCirculation: circ[0]?.candies || 0, walletBalances: circ[0]?.wallet || 0 },
   });
 });
 
@@ -108,11 +111,11 @@ exports.list = asyncHandler(async (req, res) => {
 exports.get = asyncHandler(async (req, res) => {
   const user = await User.findOne(idFilter(req.params.id)).select("-password");
   if (!user) throw new ApiError(404, "Customer not found");
-  const [orders, totals, ledger, referrals, referrer, reviewCount] = await Promise.all([
+  const [orders, totals, ledger, referrals, referrer, reviewCount, walletLedger] = await Promise.all([
     Order.find({ user: user._id })
       .sort({ createdAt: -1 })
       .limit(20)
-      .select("orderNumber status total createdAt payment.method payment.status items.qty candyUsed"),
+      .select("orderNumber status total createdAt payment.method payment.status items.qty candyUsed walletUsed"),
     Order.aggregate([
       { $match: { user: user._id, status: LIVE } },
       { $group: { _id: null, orders: { $sum: 1 }, spent: { $sum: "$total" } } },
@@ -121,6 +124,7 @@ exports.get = asyncHandler(async (req, res) => {
     User.find({ referredBy: user._id }).sort({ createdAt: -1 }).limit(50).select("name createdAt"),
     user.referredBy ? User.findById(user.referredBy).select("name email") : null,
     Review.countDocuments({ user: user._id }),
+    WalletTransaction.find({ user: user._id }).sort({ createdAt: -1 }).limit(50).lean(),
   ]);
   res.json({
     success: true,
@@ -128,6 +132,7 @@ exports.get = asyncHandler(async (req, res) => {
     orders,
     totals: { orders: totals[0]?.orders || 0, spent: totals[0]?.spent || 0 },
     ledger,
+    walletLedger,
     referrals,
     referrer,
     reviewCount,
@@ -207,6 +212,21 @@ exports.adjustCandies = asyncHandler(async (req, res) => {
   res.json({ success: true, balance: r.balance, applied: r.applied });
 });
 
+// ── add / deduct Shyfly Pay money (store credit, goodwill, correcting a mistake) ──
+exports.adjustWallet = asyncHandler(async (req, res) => {
+  const amount = Math.trunc(Number(req.body.amount));
+  if (!Number.isFinite(amount) || amount === 0) throw new ApiError(400, "Enter an amount in ₹ (use − to deduct)");
+  if (Math.abs(amount) > 100000) throw new ApiError(400, "That is too much to change at once (max ₹1,00,000)");
+  const reason = String(req.body.reason || "").trim().slice(0, 120);
+  const u = await User.findOne(idFilter(req.params.id)).select("name email");
+  if (!u) throw new ApiError(404, "Customer not found");
+  const r = await wallet.adjust(u._id, amount, reason ? `Store: ${reason}` : amount > 0 ? "Added by store" : "Adjusted by store");
+  if (!r) throw new ApiError(400, "Could not change the wallet");
+  if (r.applied === 0) throw new ApiError(400, "This customer's wallet is empty");
+  res.locals.audit = `${u.email}: ${r.applied > 0 ? "+" : "−"}₹${Math.abs(r.applied)} Shyfly Pay${reason ? ` (${reason})` : ""} → balance ₹${r.balance}`;
+  res.json({ success: true, balance: r.balance, applied: r.applied });
+});
+
 // ── password reset link (admin can send it over WhatsApp, and it is emailed when email is set up) ──
 exports.resetLink = asyncHandler(async (req, res) => {
   const u = await User.findOne(idFilter(req.params.id)).select("+resetTokenHash +resetExpires");
@@ -223,8 +243,10 @@ exports.resetLink = asyncHandler(async (req, res) => {
 
 // ── delete: customers with orders are anonymised (orders/invoices stay for accounts), others are removed ──
 exports.remove = asyncHandler(async (req, res) => {
-  const u = await User.findOne(idFilter(req.params.id)).select("email");
+  const u = await User.findOne(idFilter(req.params.id)).select("email wallet");
   if (!u) throw new ApiError(404, "Customer not found");
+  if ((u.wallet || 0) > 0)
+    throw new ApiError(400, `This customer still has ₹${u.wallet} in Shyfly Pay. Deduct it first (and settle it with them) before deleting the account.`);
   const hasOrders = await Order.exists({ user: u._id });
   const productIds = (await Review.find({ user: u._id }).select("product").lean()).map((r) => r.product);
   if (hasOrders) {
@@ -248,9 +270,11 @@ exports.remove = asyncHandler(async (req, res) => {
     );
     await Review.updateMany({ user: u._id }, { $set: { name: "Deleted customer" } });
     await CandyTransaction.deleteMany({ user: u._id });
+    // Shyfly Pay history is money movement (top-ups, refunds) — kept for the accounts; it carries no personal details
   } else {
     await Review.deleteMany({ user: u._id });
     await CandyTransaction.deleteMany({ user: u._id });
+    await WalletTransaction.deleteMany({ user: u._id });
     await User.deleteOne({ _id: u._id });
     for (const p of new Set(productIds.map(String))) await reviewsUtil.recompute(p);
   }
@@ -266,7 +290,7 @@ exports.exportCsv = asyncHandler(async (req, res) => {
     { $group: { _id: "$user", orders: { $sum: 1 }, spent: { $sum: "$total" } } },
   ]);
   const m = Object.fromEntries(spend.map((s) => [String(s._id), s]));
-  const head = ["Name", "Email", "Phone", "Joined", "Status", "Orders", "Spent", "Candies", "Referral code", "Note"];
+  const head = ["Name", "Email", "Phone", "Joined", "Status", "Orders", "Spent", "Candies", "Shyfly Pay ₹", "Referral code", "Note"];
   const rows = users.map((u) =>
     [
       u.name,
@@ -277,6 +301,7 @@ exports.exportCsv = asyncHandler(async (req, res) => {
       m[String(u._id)]?.orders || 0,
       m[String(u._id)]?.spent || 0,
       u.candies || 0,
+      u.wallet || 0,
       u.referralCode,
       u.adminNote,
     ]

@@ -47,6 +47,14 @@ export default function AdminSettings() {
         <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4"><Num label="Return window (0 = no returns)" k="returnWindowDays" f={f} set={set} suffix="days" /></div>
       </Card>
 
+      <Card title="Shyfly Pay (customer wallet)" hint="Customers can add money with Razorpay and use it at checkout. Their balance is store credit: it can’t be withdrawn to a bank account. Refunds for orders paid with Shyfly Pay go back to the wallet.">
+        <div className="space-y-3">
+          <Toggle label="Allow adding money" hint={keys ? 'Customers can top up from Account → Shyfly Pay.' : '⚠ Needs Razorpay keys on the server (see Payments above).'} k="walletTopupEnabled" f={f} set={set} />
+        </div>
+        <div className="mt-5 grid gap-4 sm:grid-cols-2"><Num label="Minimum top-up" k="walletMinTopup" f={f} set={set} suffix="₹" /><Num label="Maximum wallet balance" k="walletMaxBalance" f={f} set={set} suffix="₹" /></div>
+        <p className="mt-3 text-sm text-plum-700/60">Keep the maximum low — it limits how much customer money you hold. Existing balances above a new limit are not touched; those customers just can’t add more until they spend some.</p>
+      </Card>
+
       <Card title="Delivery promise" hint="Shown on product pages, checkout and order tracking. Dates are calculated from these numbers.">
         <div className="grid gap-4 sm:grid-cols-3"><Num label="Packing time" k="processingDays" f={f} set={set} suffix="days" /><Num label="Fastest delivery" k="deliveryMinDays" f={f} set={set} suffix="days" /><Num label="Slowest delivery" k="deliveryMaxDays" f={f} set={set} suffix="days" /></div>
         <p className="mb-2 mt-6 text-sm font-medium">Faster zones <span className="font-normal text-plum-700/60">— e.g. your own city (pincode starts with 700)</span></p>

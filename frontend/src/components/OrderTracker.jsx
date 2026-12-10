@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import ReturnModal from "./ReturnModal";
 import { motion } from "framer-motion";
-import { FiCheck, FiX } from "react-icons/fi";
+import { FiCheck, FiChevronDown, FiX } from "react-icons/fi";
 import {
   STEPS,
   STATUS_LABEL,
@@ -22,23 +22,85 @@ const RSTATUS = {
   closed: ["Closed", "bg-plum-50 text-plum-700"],
 };
 
-export default function OrderTracker({ order, onCancel, phone, onReload }) {
+// collapsible = My Orders: every order is its own card (summary row), tap to open the full tracking
+export default function OrderTracker({ order, onCancel, phone, onReload, collapsible = false }) {
   const [returning, setReturning] = useState(false);
+  const [open, setOpen] = useState(!collapsible);
   const cancelled = ["cancelled", "returned"].includes(order.status);
   const idx = STEPS.indexOf(order.status);
   const when = (s) => order.timeline?.find((t) => t.status === s)?.at;
   const pay = order.payment || {};
+  const wal = order.walletUsed || 0; // 💳 part paid with Shyfly Pay
+  const toOriginal = Math.max(0, (pay.refundedAmount || 0) - wal); // 💳 part sent back to the card / UPI
   const refundNote =
     pay.status === "refunded"
-      ? `Refund of ${inr(pay.refundedAmount || order.total)} has been sent to your original payment method. It can take 5–7 working days to show in your account.`
+      ? wal > 0
+        ? `${inr(wal)} has been returned to your Shyfly Pay.${toOriginal > 0 ? ` ${inr(toOriginal)} has been sent to your original payment method — it can take 5–7 working days to show in your account.` : ""}`
+        : `Refund of ${inr(pay.refundedAmount || order.total)} has been sent to your original payment method. It can take 5–7 working days to show in your account.`
       : pay.status === "refund_pending"
-        ? "Your refund is being processed. It will reach your original payment method in 5–7 working days."
+        ? `${wal > 0 ? `${inr(wal)} is back in your Shyfly Pay. ` : ""}Your refund is being processed. It will reach your original payment method in 5–7 working days.`
         : order.status === "cancelled" && pay.method === "cod"
           ? "No payment was taken for this order, so there is nothing to refund."
           : "";
+  const payLabel =
+    pay.method === "wallet"
+      ? "Paid with Shyfly Pay"
+      : wal > 0
+        ? `${inr(wal)} Shyfly Pay + ${inr(order.total - wal)} ${pay.method === "cod" ? "on delivery" : "online"}`
+        : pay.method === "cod"
+          ? "Cash on Delivery"
+          : pay.method === "manual"
+            ? "Paid to the store"
+            : "Online payment";
   const canCancel = onCancel && ["placed", "confirmed"].includes(order.status);
+  const statusPill = (
+    <span
+      className={`rounded-full px-3 py-1 text-[11px] font-semibold uppercase tracking-wider ${cancelled ? "bg-rose-50 text-rose-600" : order.status === "delivered" ? "bg-green-50 text-green-700" : "bg-plum-50 text-plum-700"}`}
+    >
+      {STATUS_LABEL[order.status]}
+    </span>
+  );
   return (
-    <div className="rounded-3xl border border-plum-100 p-5 sm:p-7">
+    <div className={`rounded-3xl border border-plum-100 ${collapsible ? "overflow-hidden bg-white shadow-soft" : "p-5 sm:p-7"}`}>
+      {collapsible && (
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          className="flex w-full items-center gap-3 p-4 text-left sm:gap-4 sm:p-5"
+        >
+          <span className="flex shrink-0 -space-x-4">
+            {order.items.slice(0, 3).map((i, k) => (
+              <span key={k} className="h-16 w-14 overflow-hidden rounded-xl border-2 border-white bg-plum-50 shadow-soft">
+                <ProductImage
+                  product={{ name: i.name, images: i.image ? [{ url: i.image }] : [] }}
+                  w={120}
+                  className="h-full w-full object-cover"
+                />
+              </span>
+            ))}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[15px] font-semibold leading-snug text-plum-800 sm:text-base">
+              {order.items[0]?.name}
+              {order.items.length > 1 && (
+                <span className="font-normal text-plum-700/70"> + {order.items.length - 1} more</span>
+              )}
+            </span>
+            <span className="mt-0.5 block text-xs text-plum-700/70">
+              <span className="font-medium tracking-wide text-plum-800">{order.orderNumber}</span> · {fmtDate(order.createdAt)}
+            </span>
+            <span className="mt-1.5 flex flex-wrap items-center gap-2">
+              {statusPill}
+              <b className="text-[15px] text-plum-800">{inr(order.total)}</b>
+            </span>
+          </span>
+          <FiChevronDown size={20} className={`shrink-0 text-plum-700/60 transition-transform ${open ? "rotate-180" : ""}`} />
+        </button>
+      )}
+      {open && (
+      <div className={collapsible ? "border-t border-plum-100 p-4 sm:p-6 [&>:first-child]:mt-0" : ""}>
+      {!collapsible && (
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-lg font-semibold leading-snug text-plum-800">
@@ -60,12 +122,9 @@ export default function OrderTracker({ order, onCancel, phone, onReload }) {
             Placed {fmtDate(order.createdAt)}
           </p>
         </div>
-        <span
-          className={`rounded-full px-4 py-1.5 text-xs font-semibold uppercase tracking-wider ${cancelled ? "bg-rose-50 text-rose-600" : order.status === "delivered" ? "bg-green-50 text-green-700" : "bg-plum-50 text-plum-700"}`}
-        >
-          {STATUS_LABEL[order.status]}
-        </span>
+        {statusPill}
       </div>
+      )}
 
       {cancelled ? (
         <div className="mt-6 rounded-2xl bg-rose-50 p-4 text-rose-700">
@@ -206,11 +265,7 @@ export default function OrderTracker({ order, onCancel, phone, onReload }) {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-plum-50 pt-4">
         <p className="text-sm text-plum-700/70">
-          {order.payment.method === "cod"
-            ? "Cash on Delivery"
-            : order.payment.method === "manual"
-              ? "Paid to the store"
-              : "Online payment"}{" "}
+          {payLabel}{" "}
           ·{" "}
           {cancelled && pay.status === "failed"
             ? "not charged"
@@ -309,6 +364,8 @@ export default function OrderTracker({ order, onCancel, phone, onReload }) {
             exchange.
           </p>
         )}
+      </div>
+      )}
     </div>
   );
 }

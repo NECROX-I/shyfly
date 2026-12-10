@@ -37,6 +37,8 @@ const userSchema = new mongoose.Schema(
     isActive: { type: Boolean, default: true },
     // 🍬 candy wallet (1 candy = ₹1). History lives in CandyTransaction.
     candies: { type: Number, default: 0, min: 0 },
+    // 💳 Shyfly Pay wallet balance in whole ₹ (history lives in WalletTransaction)
+    wallet: { type: Number, default: 0, min: 0 },
     referralCode: { type: String, unique: true, sparse: true, uppercase: true, trim: true },
     referredBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     // bumped to sign the user out everywhere (password change/reset, admin "log out all devices")

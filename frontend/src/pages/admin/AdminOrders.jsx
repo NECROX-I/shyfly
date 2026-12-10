@@ -18,7 +18,7 @@ const options = (from) => {
   const i = FLOW.indexOf(from)
   return [...FLOW.map((s, j) => ({ s, back: j < i })), { s: from === 'delivered' ? 'returned' : 'cancelled' }]
 }
-const methodLabel = (m) => (m === 'cod' ? 'COD' : m === 'manual' ? 'Paid direct' : 'Online')
+const methodLabel = (m, w = 0) => (m === 'wallet' ? 'Shyfly Pay' : (m === 'cod' ? 'COD' : m === 'manual' ? 'Paid direct' : 'Online') + (w > 0 ? ` + ₹${w} Shyfly Pay` : ''))
 
 function Detail({ o, onSaved }) {
   const [f, setF] = useState({ status: o.status, courier: o.courier || '', trackingId: o.trackingId || '', note: '', paymentStatus: o.payment.status, adminNotes: o.adminNotes || '' })
@@ -50,7 +50,8 @@ function Detail({ o, onSaved }) {
   }
   const emailInvoice = async () => { try { await adminAPI.sendInvoice(o._id); toast.success(`Invoice emailed to ${o.customer.email}`) } catch (e) { toast.error(errMsg(e)) } }
   const refund = async () => {
-    if (!window.confirm(`Refund ${inr(o.total)} to the customer's original payment method? This cannot be undone.`)) return
+    const online = o.total - (o.walletUsed || 0)
+    if (!window.confirm(`Refund ${inr(online)} to the customer's original payment method?${o.walletUsed > 0 ? ` (The ${inr(o.walletUsed)} paid with Shyfly Pay goes back to their wallet when the order is cancelled.)` : ''} This cannot be undone.`)) return
     try { const r = await adminAPI.refund(o._id, {}); toast.success('Refund initiated'); onSaved(r.data.order) } catch (e) { toast.error(errMsg(e)) }
   }
   return (
@@ -95,7 +96,7 @@ function Detail({ o, onSaved }) {
           <button onClick={() => wa('invoice')} className="btn-outline !border-green-600 !py-2.5 !text-[11px] !text-green-700 hover:!bg-green-600 hover:!text-white">WhatsApp invoice</button>
           <button onClick={() => wa('update')} className="btn-outline !border-green-600 !py-2.5 !text-[11px] !text-green-700 hover:!bg-green-600 hover:!text-white">WhatsApp update</button>
           {o.customer.email && <button onClick={emailInvoice} className="btn-outline !py-2.5 !text-[11px]">Email invoice</button>}
-          {o.payment.method === 'razorpay' && ['paid', 'refund_pending'].includes(o.payment.status) && <button onClick={refund} className="btn-outline !border-rose-500 !py-2.5 !text-[11px] !text-rose-600 hover:!bg-rose-500 hover:!text-white">Refund {inr(o.total)} via Razorpay</button>}
+          {o.payment.method === 'razorpay' && ['paid', 'refund_pending'].includes(o.payment.status) && o.total - (o.walletUsed || 0) > 0 && <button onClick={refund} className="btn-outline !border-rose-500 !py-2.5 !text-[11px] !text-rose-600 hover:!bg-rose-500 hover:!text-white">Refund {inr(o.total - (o.walletUsed || 0))} via Razorpay</button>}
         </div>
         <p className="text-xs text-plum-700/60">{locked ? 'Cancelled / returned orders are final.' : 'Cancelling restocks items and gives back any candies used. Going back a step is allowed only as a correction. The customer is emailed on status changes (if email is set up).'}</p>
       </div>
@@ -142,7 +143,7 @@ export default function AdminOrders() {
               <span className="font-semibold tracking-wide text-plum-800">{o.orderNumber}</span>
               <span>{o.customer.name}<span className="block text-xs text-plum-700/60">{o.customer.phone}</span></span>
               <span className="hidden sm:block">{fmtDate(o.createdAt)}</span>
-              <span className="font-semibold">{inr(o.total)}<span className="block text-xs font-normal text-plum-700/60">{methodLabel(o.payment.method)} · {o.payment.status.replace('_', ' ')}</span></span>
+              <span className="font-semibold">{inr(o.total)}<span className="block text-xs font-normal text-plum-700/60">{methodLabel(o.payment.method, o.walletUsed)} · {o.payment.status.replace('_', ' ')}</span></span>
               <span><span className={`rounded-full px-3 py-1 text-xs font-semibold ${tone[o.status]}`}>{STATUS_LABEL[o.status]}</span></span>
             </button>
             {open === o._id && <Detail o={o} onSaved={replace} />}

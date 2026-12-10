@@ -71,9 +71,9 @@ export default function ReferSheet({ open, onClose }) {
                     <button type="button" disabled={!code} onClick={() => copy(link, 'Invite link copied')} className="flex h-11 items-center justify-center gap-2 rounded-full border border-plum-200 text-[12px] font-semibold uppercase tracking-wide text-plum-800 active:scale-[.98] disabled:opacity-50"><FiCopy size={15} /> Copy link</button>
                     {typeof navigator !== 'undefined' && navigator.share
                       ? <button type="button" disabled={!code} onClick={share} className="flex h-11 items-center justify-center gap-2 rounded-full border border-plum-200 text-[12px] font-semibold uppercase tracking-wide text-plum-800 active:scale-[.98] disabled:opacity-50"><FiShare2 size={15} /> More…</button>
-                      : <button type="button" onClick={() => go('/account?tab=candy')} className="flex h-11 items-center justify-center rounded-full border border-plum-200 text-[12px] font-semibold uppercase tracking-wide text-plum-800 active:scale-[.98]">My candies</button>}
+                      : <button type="button" onClick={() => go('/account?tab=wallet&sub=candy')} className="flex h-11 items-center justify-center rounded-full border border-plum-200 text-[12px] font-semibold uppercase tracking-wide text-plum-800 active:scale-[.98]">My candies</button>}
                   </div>
-                  <p className="mt-4 text-center text-sm text-plum-700/70">You have <b className="text-plum-800">🍬 {user.candies ?? 0}</b> candies · <button type="button" onClick={() => go('/account?tab=candy')} className="font-semibold text-rose-500 underline-offset-2 hover:underline">see history</button></p>
+                  <p className="mt-4 text-center text-sm text-plum-700/70">You have <b className="text-plum-800">🍬 {user.candies ?? 0}</b> candies · <button type="button" onClick={() => go('/account?tab=wallet&sub=candy')} className="font-semibold text-rose-500 underline-offset-2 hover:underline">see history</button></p>
                 </>
               ) : (
                 <>

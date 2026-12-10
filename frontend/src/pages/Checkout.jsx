@@ -4,15 +4,16 @@ import { AnimatePresence, motion } from 'framer-motion'
 import toast from 'react-hot-toast'
 import {
   FiX, FiLock, FiCheck, FiShield, FiTruck, FiRefreshCw, FiTag, FiChevronRight, FiChevronLeft, FiChevronDown, FiHeart, FiPlus,
-  FiMapPin, FiPackage, FiSmartphone, FiCreditCard, FiGlobe, FiBriefcase, FiShoppingBag, FiPercent,
+  FiMapPin, FiPackage, FiSmartphone, FiCreditCard, FiGlobe, FiBriefcase, FiShoppingBag, FiPercent, FiBookmark,
 } from 'react-icons/fi'
 import SEO from '../components/SEO'
 import ProductImage from '../components/ProductImage'
 import { FreeShipBar } from '../components/CartDrawer'
-import { useCart, useAuth, useWishlist } from '../store'
+import { useCart, useAuth, useWishlist, useSaved } from '../store'
 import { useConfig, useLockBody } from '../lib/hooks'
 import { authAPI, orderAPI, shopAPI } from '../services/api'
 import { inr, errMsg, discountPct } from '../lib/format'
+import { loadRazorpay } from '../lib/razorpay'
 
 const STATES = [
   'Andhra Pradesh', 'Assam', 'Bihar', 'Chandigarh', 'Chhattisgarh', 'Delhi', 'Goa', 'Gujarat', 'Haryana', 'Himachal Pradesh',
@@ -31,16 +32,6 @@ const METHODS = [
   { id: 'netbanking', label: 'Net Banking', short: 'Net Banking', Icon: FiGlobe, blurb: 'All major Indian banks supported.' },
 ]
 const RECOMMENDED = ['cod', 'upi', 'card']
-
-const loadRazorpay = () =>
-  new Promise((res, rej) => {
-    if (window.Razorpay) return res()
-    const s = document.createElement('script')
-    s.src = 'https://checkout.razorpay.com/v1/checkout.js'
-    s.onload = res
-    s.onerror = () => rej(new Error('Could not load payment gateway'))
-    document.body.appendChild(s)
-  })
 
 const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d }
 const dShort = (d) => new Date(d).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })
@@ -120,7 +111,7 @@ const Row = ({ l, children, green, extra }) => (
 )
 const KnowMore = ({ onClick }) => <button type="button" onClick={onClick} className="-my-1.5 py-1.5 text-xs font-bold text-rose-500">Know more</button>
 
-function PriceDetails({ count, mrpTotal, mrpDiscount, discount, candy = 0, shipping, shippingFee, total, onCoupon, onShipInfo }) {
+function PriceDetails({ count, mrpTotal, mrpDiscount, discount, candy = 0, wallet = 0, due = 0, shipping, shippingFee, total, onCoupon, onShipInfo }) {
   const saved = mrpDiscount + discount + candy
   return (
     <div>
@@ -133,13 +124,19 @@ function PriceDetails({ count, mrpTotal, mrpDiscount, discount, candy = 0, shipp
       {candy > 0 && <Row l="Candy redeemed 🍬" green>− {inr(candy)}</Row>}
       <Row l="Shipping fee" extra={onShipInfo && <KnowMore onClick={onShipInfo} />}>{shipping ? inr(shipping) : <><s className="mr-2 text-plum-700/50">{inr(shippingFee)}</s><b className="text-green-700">FREE</b></>}</Row>
       <div className="mt-2 flex items-center justify-between border-t border-dashed border-plum-200 pt-3 text-base font-bold text-plum-800"><span>Total amount</span><span>{inr(total)}</span></div>
+      {wallet > 0 && (
+        <>
+          <Row l="Paid from Shyfly Pay" green>− {inr(wallet)}</Row>
+          <div className="flex items-center justify-between border-t border-dashed border-plum-200 pt-2.5 text-base font-bold text-plum-800"><span>{due > 0 ? 'Amount to pay' : 'Left to pay'}</span><span>{inr(due)}</span></div>
+        </>
+      )}
       {saved > 0 && <p className="mt-4 rounded bg-green-50 p-3 text-sm font-medium text-green-800">🎉 You will save {inr(saved)} on this order</p>}
     </div>
   )
 }
 
 // ── Bag line ──────────────────────────────────────────────────
-function BagItem({ i, checked, onToggle, onRemove, onSize, onQty, returnDays, eta }) {
+function BagItem({ i, checked, onToggle, onRemove, onSave, onSize, onQty, returnDays, eta }) {
   const off = discountPct({ mrp: i.mrp, price: i.price })
   const pill = 'inline-flex min-h-9 items-center gap-1 rounded bg-plum-50 px-3 py-1.5 sm:min-h-8 sm:px-2.5 text-xs font-bold text-plum-800 transition hover:bg-rose-50 hover:text-rose-500'
   return (
@@ -162,9 +159,36 @@ function BagItem({ i, checked, onToggle, onRemove, onSize, onQty, returnDays, et
         </div>
         {returnDays > 0 && <p className="mt-1.5 flex items-center gap-1.5 text-xs text-plum-800/80"><FiRefreshCw size={12} /><b>{returnDays} days</b> return available</p>}
         <p className="mt-1 flex items-center gap-1.5 text-xs text-plum-800/80"><FiTruck size={12} /> Delivery by <b>{eta}</b></p>
+        <button type="button" onClick={onSave} className="mt-1.5 inline-flex min-h-[40px] items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-plum-700 hover:text-rose-500"><FiBookmark size={13} /> Save for later</button>
       </div>
       <button type="button" onClick={onRemove} aria-label="Remove from bag" className="absolute right-1 top-1 grid h-10 w-10 place-items-center text-plum-500 hover:text-rose-500"><FiX size={18} /></button>
     </div>
+  )
+}
+
+// ── Saved for later ───────────────────────────────────────────
+function SavedForLater({ items, onMove, onRemove }) {
+  if (!items.length) return null
+  return (
+    <section aria-label="Saved for later" className="rounded border border-plum-100 bg-white p-3.5 sm:p-4">
+      <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-plum-800"><FiBookmark className="text-rose-500" /> Saved for later ({items.length})</h2>
+      <ul className="mt-3 divide-y divide-plum-100">
+        {items.map((i) => (
+          <li key={i.key} className="flex gap-3 py-3 first:pt-0 last:pb-0">
+            <Link to={`/product/${i.slug}`} className="shrink-0"><Thumb i={i} className="h-24 w-[72px]" /></Link>
+            <div className="min-w-0 flex-1 text-sm">
+              <Link to={`/product/${i.slug}`} className="line-clamp-2 leading-snug text-plum-800/80">{i.name}</Link>
+              <p className="mt-0.5 text-xs text-plum-700/60">{[i.color, i.size && `Size ${i.size}`, `Qty ${i.qty}`].filter(Boolean).join(' · ')}</p>
+              <b className="mt-1 block text-plum-800">{inr(i.price * i.qty)}</b>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <OutlineBtn onClick={() => onMove(i)}>Move to bag</OutlineBtn>
+                <button type="button" onClick={() => onRemove(i)} className="min-h-[38px] px-2 text-xs font-bold uppercase tracking-wide text-plum-700/70 hover:text-rose-500">Remove</button>
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
@@ -499,6 +523,8 @@ export default function Checkout() {
   const [busy, setBusy] = useState(false)
   const [placed, setPlaced] = useState(false)
   const [useCandy, setUseCandy] = useState(false) // 🍬 pay part of the order with candies (1 candy = ₹1)
+  const [useWallet, setUseWallet] = useState(true) // 💳 pay with Shyfly Pay balance (applied on the payment step)
+  const later = useSaved((s) => s.items) // 🔖 saved for later
   const close = () => setDlg(null)
 
   // ── derived money ──
@@ -514,13 +540,18 @@ export default function Checkout() {
   const candyAvail = sel.length ? Math.max(0, Math.min(candyBal, Math.floor((after * maxPct) / 100))) : 0
   const candyUsed = useCandy ? candyAvail : 0
   const total = after + shipping - candyUsed
+  // 💳 Shyfly Pay pays as much as the balance allows; the rest goes by COD / online
+  const walletBal = Math.max(0, Math.floor(user?.wallet || 0))
+  const walletUsed = step === 'payment' && useWallet && sel.length ? Math.min(walletBal, total) : 0
+  const due = total - walletUsed
+  const payAll = walletUsed > 0 && due === 0
 
   // ── addresses ──
   const saved = user?.addresses || []
   const ordered = [...saved].sort((a, b) => (b.isDefault ? 1 : 0) - (a.isDefault ? 1 : 0))
   const addr = saved.find((a) => a._id === addrId) || saved.find((a) => a.isDefault) || saved[0]
   const pin = addr ? pins[addr.pincode] : null
-  const codBlocked = total > cfg.codMax || cfg.codEnabled === false || pin?.cod === false
+  const codBlocked = due > cfg.codMax || cfg.codEnabled === false || pin?.cod === false
 
   const pinsKey = saved.map((a) => a.pincode).join(',')
   useEffect(() => {
@@ -530,6 +561,7 @@ export default function Checkout() {
 
   useEffect(() => { shopAPI.coupons().then((r) => setOffers(r.data.coupons)).catch(() => {}) }, [])
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' }) }, [step])
+  useEffect(() => { if (step === 'payment' && user) authAPI.me().then((r) => setUser(r.data.user)).catch(() => {}) }, [step]) // eslint-disable-line
   useEffect(() => { if (step === 'address' && user && saved.length === 0) setDlg({ type: 'address', init: null }) }, [step]) // eslint-disable-line
 
   // payment: choose a method (keeps the left tab in sync unless "Recommended" is open)
@@ -560,6 +592,16 @@ export default function Checkout() {
   const allSel = sel.length === items.length
   const toggleAll = () => setUnsel(allSel ? new Set(items.map((i) => i.key)) : new Set())
   const dropFromBag = (keys) => patchItems((l) => l.filter((i) => !keys.has(i.key)))
+  const stash = (list) => {
+    if (!list.length) return
+    useSaved.getState().add(list)
+    dropFromBag(new Set(list.map((i) => i.key)))
+    setUnsel((u) => { const n = new Set(u); list.forEach((i) => n.delete(i.key)); return n })
+    toast.success(list.length > 1 ? `${list.length} items saved for later 🔖` : 'Saved for later 🔖')
+  }
+  const unselected = items.filter((i) => unsel.has(i.key))
+  const moveBack = (i) => { if (useSaved.getState().moveToBag(i.key)) { setUnsel((u) => { if (!u.has(i.key)) return u; const n = new Set(u); n.delete(i.key); return n }); toast.success('Moved to bag') } }
+  const dropSaved = (i) => { useSaved.getState().remove(i.key); toast.success('Removed') }
   const toWishlist = (list) => list.forEach((i) => { if (!useWishlist.getState().ids.includes(i.productId)) useWishlist.getState().toggle(i.productId) })
 
   const setQty = (item, qty) => patchItems((l) => l.map((i) => (i.key === item.key ? { ...i, qty } : i)))
@@ -629,12 +671,13 @@ export default function Checkout() {
         items: sel.map((i) => ({ productId: i.productId, variantId: i.variantId, qty: i.qty })),
         customer: { name: addr.name || user.name, phone: addr.phone || user.phone, email: user.email },
         address: { line1: addr.line1, line2: addr.line2, landmark: addr.landmark, city: addr.city, state: addr.state, pincode: addr.pincode },
-        paymentMethod: method === 'cod' ? 'cod' : 'razorpay',
+        paymentMethod: payAll ? 'wallet' : method === 'cod' ? 'cod' : 'razorpay',
+        useWallet: walletUsed > 0,
         couponCode: coupon?.code,
         notes: note,
         useCandies: candyUsed > 0,
       })
-      if (method === 'cod') return finish(data.order)
+      if (payAll || method === 'cod') return finish(data.order)
       await loadRazorpay()
       const m = METHODS.find((x) => x.id === method)
       const rz = new window.Razorpay({
@@ -651,11 +694,11 @@ export default function Checkout() {
             setPlaced(true); dropFromBag(new Set(sel.map((i) => i.key))); nav('/track')
           }
         },
-        modal: { ondismiss: () => { setBusy(false); toast('Payment not completed. Your items are held for 30 minutes.', { icon: '⏳', duration: 5000 }) } },
+        modal: { ondismiss: () => { setBusy(false); toast(walletUsed > 0 ? 'Payment not completed. Your order is held for 30 minutes — your Shyfly Pay amount comes back if it expires.' : 'Payment not completed. Your items are held for 30 minutes.', { icon: '⏳', duration: 6000 }); if (walletUsed > 0) authAPI.me().then((r) => setUser(r.data.user)).catch(() => {}) } },
       })
       rz.on('payment.failed', (r) => toast.error(r.error?.description || 'Payment failed, please try again'))
       rz.open()
-    } catch (err) { toast.error(errMsg(err)); setBusy(false); if (candyUsed > 0) authAPI.me().then((r) => setUser(r.data.user)).catch(() => {}) }
+    } catch (err) { toast.error(errMsg(err)); setBusy(false); if (candyUsed > 0 || walletUsed > 0) authAPI.me().then((r) => setUser(r.data.user)).catch(() => {}) }
   }
 
   // ── guards (after all hooks) ──
@@ -667,6 +710,7 @@ export default function Checkout() {
       <p className="mt-5 font-display text-5xl font-semibold text-plum-800">Your bag is empty</p>
       <p className="mt-2 text-plum-700/70">Beautiful things are waiting for you.</p>
       <Link to="/shop" className="btn-plum mt-8">Start shopping</Link>
+      {later.length > 0 && <div className="mx-auto mt-12 max-w-2xl text-left"><SavedForLater items={later} onMove={moveBack} onRemove={dropSaved} /></div>}
     </div>
   )
   if (step !== 'bag' && !user) return <Navigate to="/login" replace state={{ from: `/checkout?step=${step}`, mode: 'register', reason: 'checkout' }} />
@@ -695,6 +739,21 @@ export default function Checkout() {
       <span aria-hidden="true" className="relative h-7 w-12 shrink-0 rounded-full bg-gray-300 transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-6 after:w-6 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:bg-rose-500 peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-rose-300 peer-focus-visible:ring-offset-2 peer-disabled:opacity-50 dark:bg-white/25 dark:peer-checked:bg-rose-500" />
     </label>
   )
+  // 💳 Shyfly Pay box (payment step) — same look as the candy switch
+  const walletOn = walletUsed > 0
+  const walletBox = walletBal > 0 && (
+    <label className={`flex cursor-pointer items-center gap-3 rounded-xl border-2 p-3.5 transition-colors sm:p-4 ${walletOn ? 'border-rose-500 bg-rose-50' : 'border-plum-100 bg-transparent'}`}>
+      <input type="checkbox" role="switch" className="peer sr-only" checked={walletOn} onChange={(e) => setUseWallet(e.target.checked)} aria-label={`Use Shyfly Pay balance of ${inr(walletBal)}`} />
+      <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-blush text-rose-500"><FiCreditCard size={21} /></span>
+      <span className="min-w-0 flex-1">
+        <b className="block text-[15px] font-semibold leading-snug text-plum-900">Shyfly Pay · {inr(walletBal)}</b>
+        <span className={`block text-[13px] leading-snug ${walletOn ? 'font-semibold text-rose-500' : 'text-plum-700'}`}>
+          {walletOn ? (payAll ? '✓ Pays the full order — nothing else to pay' : `✓ ${inr(walletUsed)} applied — pay the remaining ${inr(due)} below`) : `Use it to pay ${inr(Math.min(walletBal, total))} of this order`}
+        </span>
+      </span>
+      <span aria-hidden="true" className="relative h-7 w-12 shrink-0 rounded-full bg-gray-300 transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-6 after:w-6 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:bg-rose-500 peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-rose-300 peer-focus-visible:ring-offset-2 dark:bg-white/25 dark:peer-checked:bg-rose-500" />
+    </label>
+  )
   if (step === 'payment' && !addr) return <Navigate to="/checkout?step=address" replace />
 
   const returnDays = cfg.returnWindowDays
@@ -702,10 +761,10 @@ export default function Checkout() {
   const etaTo = pin?.serviceable ? pin.to : checked ? checked.to : addDays((cfg.delivery?.max ?? 7))
   const etaRange = pin?.serviceable ? `${dShort(pin.from)} – ${dShort(pin.to)}` : `${dShort(addDays(cfg.delivery?.min ?? 4))} – ${dShort(addDays(cfg.delivery?.max ?? 7))}`
   const onlineOff = !cfg.onlinePayment
-  const cta = step === 'bag' ? { label: 'Place order', run: toAddress } : step === 'address' ? { label: 'Continue', run: toPayment } : { label: method === 'cod' ? 'Place order' : `Pay ${inr(total)}`, run: place }
+  const cta = step === 'bag' ? { label: 'Place order', run: toAddress } : step === 'address' ? { label: 'Continue', run: toPayment } : { label: payAll || method === 'cod' ? 'Place order' : `Pay ${inr(due)}`, run: place }
   const ctaOff = busy || !sel.length
     || (step === 'address' && !!addr && pin?.serviceable === false)
-    || (step === 'payment' && (method === 'cod' ? codBlocked : onlineOff))
+    || (step === 'payment' && !payAll && (method === 'cod' ? codBlocked : onlineOff))
   const back = () => (step === 'bag' ? nav(-1) : go(step === 'payment' ? 'address' : 'bag'))
   const off = (id) => (id === 'cod' ? codBlocked : onlineOff)
   const curTab = METHODS.find((m) => m.id === tab)
@@ -779,10 +838,20 @@ export default function Checkout() {
                 </div>
               </div>
 
+              {/* ordering only some items → one tap parks the rest in "Saved for later" */}
+              {sel.length > 0 && unselected.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded bg-amber-50 p-3.5 text-sm text-amber-800">
+                  <p className="min-w-0 flex-1">Ordering <b>{sel.length}</b> of {items.length} item{items.length > 1 ? 's' : ''}. Want the other {unselected.length === 1 ? 'one' : unselected.length} for later?</p>
+                  <OutlineBtn className="!border-amber-600 !text-amber-800" onClick={() => stash(unselected)}><FiBookmark className="mr-1 inline" size={13} />Save {unselected.length === 1 ? 'it' : `these ${unselected.length}`} for later</OutlineBtn>
+                </div>
+              )}
+
               {items.map((i) => (
                 <BagItem key={i.key} i={i} checked={!unsel.has(i.key)} onToggle={() => toggleSel(i.key)} returnDays={returnDays} eta={dShort(etaTo)}
-                  onSize={() => setDlg({ type: 'size', item: i })} onQty={() => setDlg({ type: 'qty', item: i })} onRemove={() => setDlg({ type: 'remove', item: i })} />
+                  onSize={() => setDlg({ type: 'size', item: i })} onQty={() => setDlg({ type: 'qty', item: i })} onRemove={() => setDlg({ type: 'remove', item: i })} onSave={() => stash([i])} />
               ))}
+
+              <SavedForLater items={later} onMove={moveBack} onRemove={dropSaved} />
 
               <Link to="/wishlist" className="flex items-center justify-between rounded border border-plum-100 bg-white p-4 text-sm font-bold uppercase tracking-wide text-plum-800 hover:border-rose-300">
                 <span className="flex items-center gap-2"><FiHeart className="text-rose-500" /> Add more from wishlist</span><FiChevronRight />
@@ -823,7 +892,11 @@ export default function Checkout() {
                 <OutlineBtn onClick={() => go('address')}>Change</OutlineBtn>
               </div>
 
-              <h2 className="pt-1 text-sm font-bold uppercase tracking-wide text-plum-800">Choose payment mode</h2>
+              {walletBox}
+              {payAll && <p className="rounded bg-green-50 p-3.5 text-sm font-medium text-green-800">✓ Your Shyfly Pay balance covers this order. Tap <b>Place order</b> to confirm — there’s nothing else to pay.</p>}
+
+              {!payAll && <h2 className="pt-1 text-sm font-bold uppercase tracking-wide text-plum-800">Choose payment mode</h2>}
+              {!payAll && (
               <div className="overflow-hidden rounded border border-plum-100 bg-white md:grid md:grid-cols-[250px_minmax(0,1fr)]">
                 <div className="no-scrollbar flex gap-2 overflow-x-auto border-b border-plum-100 bg-blush/50 p-3 md:flex-col md:gap-0 md:border-b-0 md:border-r md:p-0">
                   {[{ id: 'recommended', label: 'Recommended', Icon: FiCheck }, ...METHODS].map(({ id, label, Icon }) => {
@@ -868,13 +941,14 @@ export default function Checkout() {
                     method === 'cod' ? (
                       codBlocked
                         ? <p className="mt-4 rounded bg-amber-50 p-3 text-sm text-amber-800">{cfg.codEnabled === false || pin?.cod === false ? 'Cash on Delivery is not available for this order.' : `Cash on Delivery is available up to ${inr(cfg.codMax)}. Please pay online.`}</p>
-                        : <p className="mt-4 rounded bg-blush p-3 text-sm text-plum-800">Cash/UPI accepted at delivery. You will pay <b>{inr(total)}</b> when the order arrives. Please keep the exact amount handy.</p>
+                        : <p className="mt-4 rounded bg-blush p-3 text-sm text-plum-800">Cash/UPI accepted at delivery. You will pay <b>{inr(due)}</b> when the order arrives. Please keep the exact amount handy.</p>
                     ) : onlineOff
                       ? <p className="mt-4 rounded bg-amber-50 p-3 text-sm text-amber-800">Online payment is currently unavailable. Please choose Cash on Delivery.</p>
-                      : <p className="mt-4 flex items-start gap-2 rounded bg-blush p-3 text-sm text-plum-800"><FiLock className="mt-0.5 shrink-0" /><span>You will pay <b>{inr(total)}</b> securely in Razorpay’s payment window. We never see or store your card details.</span></p>
+                      : <p className="mt-4 flex items-start gap-2 rounded bg-blush p-3 text-sm text-plum-800"><FiLock className="mt-0.5 shrink-0" /><span>You will pay <b>{inr(due)}</b> securely in Razorpay’s payment window. We never see or store your card details.</span></p>
                   )}
                 </div>
               </div>
+              )}
 
               {candyBal > 0 && (
                 <div className="flex items-center justify-between gap-3 rounded border border-plum-100 bg-white p-3.5 text-sm">
@@ -916,7 +990,7 @@ export default function Checkout() {
           {step === 'bag' && candyBox && <div className="max-lg:hidden">{candyBox}</div>}
 
           <div className="rounded border border-plum-100 bg-white p-5">
-            <PriceDetails count={sel.reduce((s, i) => s + i.qty, 0)} mrpTotal={mrpTotal} mrpDiscount={mrpDiscount} discount={discount} candy={candyUsed} shipping={shipping} shippingFee={cfg.shippingFee} total={total}
+            <PriceDetails count={sel.reduce((s, i) => s + i.qty, 0)} mrpTotal={mrpTotal} mrpDiscount={mrpDiscount} discount={discount} candy={candyUsed} wallet={walletUsed} due={due} shipping={shipping} shippingFee={cfg.shippingFee} total={total}
               onCoupon={step === 'bag' && !coupon ? () => setDlg({ type: 'coupon' }) : undefined} onShipInfo={() => setDlg({ type: 'shipInfo' })} />
             {/* desktop only — phones use the sticky bar below */}
             <PrimaryBtn onClick={cta.run} disabled={ctaOff} className="mt-5 w-full max-lg:hidden">
@@ -935,7 +1009,7 @@ export default function Checkout() {
       {/* phone sticky bar — the only Place-order button on small screens */}
       <div className="safe-b fixed inset-x-0 bottom-0 z-30 border-t border-plum-100 bg-white p-3 lg:hidden">
         <div className="flex items-center gap-4">
-          <div><p className="text-xs text-plum-700/60">Total</p><p className="text-xl font-semibold leading-tight text-plum-800">{inr(total)}</p></div>
+          <div><p className="text-xs text-plum-700/60">{walletUsed > 0 ? 'To pay' : 'Total'}</p><p className="text-xl font-semibold leading-tight text-plum-800">{inr(due)}</p></div>
           <PrimaryBtn onClick={cta.run} disabled={ctaOff} className="flex-1">
             {step === 'payment' && <FiLock size={15} />} {busy ? 'Please wait…' : cta.label}
           </PrimaryBtn>

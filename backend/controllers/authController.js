@@ -26,8 +26,29 @@ const publicUser = (u) => ({
   wishlist: u.wishlist,
   addresses: u.addresses,
   candies: u.candies || 0,
+  wallet: u.wallet || 0, // 💳 Shyfly Pay balance (₹)
   referralCode: u.referralCode || null,
 });
+exports.sign = sign;
+exports.publicUser = publicUser;
+
+// 🍬 joined on their own → signup bonus · joined with a friend's code → referral bonus each (rules editable in Admin → Candies)
+// Shared by email signup and mobile-OTP signup. Returns the bonus the new user received.
+const welcome = async (user, referrer) => {
+  const rules = await candy.rules();
+  let candyBonus;
+  if (referrer) {
+    candyBonus = rules.referralBonus;
+    await candy.credit(user._id, candyBonus, "referral_bonus", `Joined with ${referrer.name.split(" ")[0]}'s code`);
+    await candy.credit(referrer._id, rules.referralBonus, "referral_reward", `${user.name.split(" ")[0]} joined with your code`);
+  } else {
+    candyBonus = rules.signupBonus;
+    await candy.credit(user._id, candyBonus, "signup", "Welcome bonus");
+  }
+  await candy.ensureReferralCode(user);
+  return candyBonus;
+};
+exports.welcome = welcome;
 
 exports.register = asyncHandler(async (req, res) => {
   const { name, email, phone, password } = req.body;
@@ -55,28 +76,7 @@ exports.register = asyncHandler(async (req, res) => {
     referredBy: referrer?._id,
   });
 
-  // 🍬 joined on their own → signup bonus · joined with a friend's code → referral bonus each (rules editable in Admin → Candies)
-  const rules = await candy.rules();
-  let candyBonus;
-  if (referrer) {
-    candyBonus = rules.referralBonus;
-    await candy.credit(
-      user._id,
-      candyBonus,
-      "referral_bonus",
-      `Joined with ${referrer.name.split(" ")[0]}'s code`,
-    );
-    await candy.credit(
-      referrer._id,
-      rules.referralBonus,
-      "referral_reward",
-      `${name.split(" ")[0]} joined with your code`,
-    );
-  } else {
-    candyBonus = rules.signupBonus;
-    await candy.credit(user._id, candyBonus, "signup", "Welcome bonus");
-  }
-  await candy.ensureReferralCode(user);
+  const candyBonus = await welcome(user, referrer);
   const fresh = await User.findById(user._id); // pick up the credited balance
   res.status(201).json({
     success: true,

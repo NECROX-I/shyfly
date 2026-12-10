@@ -71,7 +71,11 @@ export default function OrderSuccess() {
               <div className="mt-2 flex justify-between text-sm">
                 <span className="text-plum-700/60">Payment</span>
                 <b>
-                  {order.payment.method === "cod"
+                  {order.payment.method === "wallet"
+                    ? "Paid with Shyfly Pay ✓"
+                    : order.walletUsed > 0 && order.payment.method === "cod"
+                    ? `Shyfly Pay ${inr(order.walletUsed)} + COD ${inr(order.total - order.walletUsed)}`
+                    : order.payment.method === "cod"
                     ? "Cash on Delivery"
                     : order.payment.method === "manual"
                       ? "Paid to the store ✓"

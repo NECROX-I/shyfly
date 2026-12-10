@@ -34,12 +34,22 @@ export const authAPI = {
   login: (d) => api.post("/auth/login", d),
   me: () => api.get("/auth/me"),
   candies: () => api.get("/auth/candies"),
+  otpSend: (phone) => api.post("/auth/otp/send", { phone }),
+  otpVerify: (phone, code) => api.post("/auth/otp/verify", { phone, code }),
+  otpComplete: (d) => api.post("/auth/otp/complete", d),
   forgot: (email) => api.post("/auth/forgot-password", { email }),
   reset: (d) => api.post("/auth/reset-password", d),
   changePassword: (d) => api.put("/auth/password", d),
   update: (d) => api.put("/auth/me", d),
   wishlist: () => api.get("/auth/wishlist"),
   setWishlist: (ids) => api.put("/auth/wishlist", { ids }),
+};
+
+// 💳 Shyfly Pay wallet
+export const walletAPI = {
+  get: () => api.get("/wallet"),
+  topup: (amount) => api.post("/wallet/topup", { amount }),
+  verify: (d) => api.post("/wallet/topup/verify", d),
 };
 
 export const shopAPI = {
@@ -103,6 +113,7 @@ export const adminAPI = {
   updateCustomer: (id, d) => api.put(`/admin/customers/${id}`, d),
   deleteCustomer: (id) => api.delete(`/admin/customers/${id}`),
   adjustCandies: (id, d) => api.post(`/admin/customers/${id}/candies`, d),
+  adjustWallet: (id, d) => api.post(`/admin/customers/${id}/wallet`, d),
   customerResetLink: (id) => api.post(`/admin/customers/${id}/reset-link`),
   candies: (params) => api.get("/admin/candies", { params }),
   reviews: (params) => api.get("/admin/reviews", { params }),

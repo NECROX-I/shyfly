@@ -48,6 +48,7 @@ router
   .put(cc.update)
   .delete(cc.remove);
 router.post("/customers/:id/candies", cc.adjustCandies);
+router.post("/customers/:id/wallet", cc.adjustWallet);
 router.post("/customers/:id/reset-link", cc.resetLink);
 
 router.get("/candies", ic.candies);

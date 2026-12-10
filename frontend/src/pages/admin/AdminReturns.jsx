@@ -18,6 +18,10 @@ function Detail({ r, onSaved }) {
   const o = r.order || {}
   const candyLeft = Math.max(0, (o.candyUsed || 0) - (o.candyReturned || 0) - (o.candyRefunded ? o.candyUsed || 0 : 0))
   const [candy, setCandy] = useState(candyLeft)
+  // 💳 the Shyfly Pay part of the order is refunded to the wallet first, the rest to the original method
+  const walletLeft = Math.max(0, (o.walletUsed || 0) - (o.walletRefunded || 0))
+  const toWallet = Math.min(Math.max(0, Number(amount) || 0), walletLeft)
+  const toOrig = Math.max(0, (Number(amount) || 0) - toWallet)
 
   const run = async (body, msg) => {
     setBusy(true)
@@ -30,7 +34,7 @@ function Detail({ r, onSaved }) {
         <p><b className="capitalize">{r.type}</b> — {r.reason}</p>
         {r.comment && <p className="rounded-xl bg-white p-3">“{r.comment}”</p>}
         <div className="divide-y divide-plum-100 rounded-xl bg-white px-3">{r.items.map((i, k) => <div key={k} className="flex justify-between py-2"><span>{i.name} <span className="text-plum-700/60">{[i.color, i.size].filter(Boolean).join('/')} × {i.qty}</span></span><b>{inr(i.price * i.qty)}</b></div>)}</div>
-        <p className="text-plum-700/70">Order total {inr(r.order?.total)} · paid via {r.order?.payment?.method === 'cod' ? 'COD' : 'Razorpay'}{r.refundAmount > 0 && ` · refunded ${inr(r.refundAmount)} so far`}{r.candyRefunded > 0 && ` · 🍬 ${r.candyRefunded} given back`}</p>
+        <p className="text-plum-700/70">Order total {inr(r.order?.total)} · paid via {r.order?.payment?.method === 'wallet' ? 'Shyfly Pay' : r.order?.payment?.method === 'cod' ? 'COD' : 'Razorpay'}{o.walletUsed > 0 && r.order?.payment?.method !== 'wallet' ? ` (+ ${inr(o.walletUsed)} Shyfly Pay)` : ''}{r.refundAmount > 0 && ` · refunded ${inr(r.refundAmount)} so far`}{r.candyRefunded > 0 && ` · 🍬 ${r.candyRefunded} given back`}</p>
         <div className="pt-1 text-xs text-plum-700/60">{r.history.map((h, k) => <div key={k}>• {h.status} — {fmtDate(h.at)} {h.note && `(${h.note})`}</div>)}</div>
       </div>
       <div className="space-y-3">
@@ -44,8 +48,9 @@ function Detail({ r, onSaved }) {
           <div className="rounded-2xl bg-white p-4">
             <p className="text-sm font-medium">Refund</p>
             <div className="mt-2 flex flex-wrap gap-2"><div className="relative min-w-[8rem] flex-1"><span className="absolute left-4 top-1/2 -translate-y-1/2 text-plum-300">₹</span><input type="number" min="1" className="input !pl-8" value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
-              <button disabled={busy} onClick={() => window.confirm(online ? `Refund ${inr(amount)} to the customer's original payment method via Razorpay? This cannot be undone.` : `Record ${inr(amount)} as refunded manually?`) && run({ refund: true, refundAmount: Number(amount), restock, adminNote: note }, 'Refund recorded')} className="btn-plum shrink-0 grow !py-2.5 !text-[11px] sm:grow-0">{online ? 'Refund via Razorpay' : 'Mark refunded'}</button></div>
-            {!online && <p className="mt-2 text-xs text-plum-700/60">Cash on Delivery order: send the money yourself (UPI/bank), then record it here.</p>}
+              <button disabled={busy} onClick={() => window.confirm(`${toWallet > 0 ? `${inr(toWallet)} goes back to the customer's Shyfly Pay wallet. ` : ''}${toOrig > 0 ? (online ? `${inr(toOrig)} is refunded to the original payment method via Razorpay. ` : `Record ${inr(toOrig)} as refunded manually. `) : ''}This cannot be undone.`) && run({ refund: true, refundAmount: Number(amount), restock, adminNote: note }, 'Refund recorded')} className="btn-plum shrink-0 grow !py-2.5 !text-[11px] sm:grow-0">{toOrig === 0 && toWallet > 0 ? 'Refund to Shyfly Pay' : online ? 'Refund via Razorpay' : 'Mark refunded'}</button></div>
+            {toWallet > 0 && <p className="mt-2 text-xs text-plum-700/60">{inr(toWallet)} of this refund goes to the customer’s Shyfly Pay wallet instantly{toOrig > 0 ? `; the other ${inr(toOrig)} goes to the original payment method.` : '.'}</p>}
+            {!online && toOrig > 0 && <p className="mt-2 text-xs text-plum-700/60">Cash on Delivery order: send the money yourself (UPI/bank), then record it here.</p>}
           </div>
         )}
         {o.candyUsed > 0 && !['rejected'].includes(r.status) && (

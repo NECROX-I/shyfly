@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { FaWhatsapp } from 'react-icons/fa'
 import { FiX } from 'react-icons/fi'
 import { useConfig, useLockBody } from '../lib/hooks'
-import { ASSIST_SERVICES, ASSIST_STATEMENT, assistLink } from '../lib/assist'
+import { ASSIST_AUDIENCE, ASSIST_SERVICES, ASSIST_STATEMENT, assistLink } from '../lib/assist'
 
 // Assistance — opened from the floating button on every page. Shows the 4 services; tapping one opens WhatsApp directly.
 export default function AssistSheet({ open, onClose }) {
@@ -29,6 +29,7 @@ export default function AssistSheet({ open, onClose }) {
               <button type="button" onClick={onClose} aria-label="Close" className="absolute right-3 top-3 grid h-10 w-10 place-items-center rounded-full text-white/90 hover:bg-white/10"><FiX size={20} /></button>
               <p className="text-[11px] font-semibold uppercase tracking-[.2em] text-white/80">Assistance</p>
               <h2 className="mt-1 pr-8 font-display text-[26px] font-semibold leading-tight">How can we help?</h2>
+              <p className="mt-1 text-[14px] font-semibold text-white/95">👵 {ASSIST_AUDIENCE}</p>
               <p className="mt-2 rounded-2xl bg-white/15 px-3.5 py-2.5 text-[14px] font-medium leading-snug">{ASSIST_STATEMENT}</p>
             </div>
 

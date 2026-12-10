@@ -4,7 +4,7 @@ const { stub, q, run } = require("./helpers");
 
 let doc = null; // the user findOne returns
 let emailTaken = false;
-const calls = { userUpdate: [], reviewUpdate: [], reviewDelete: 0, candyDelete: 0, userDelete: 0, recompute: [], find: [], adjust: [] };
+const calls = { userUpdate: [], reviewUpdate: [], reviewDelete: 0, candyDelete: 0, walletDelete: 0, userDelete: 0, recompute: [], find: [], adjust: [], wadjust: [] };
 let hasOrders = false;
 stub("models/User", {
   findOne: () => q(doc),
@@ -24,6 +24,8 @@ stub("models/Review", {
   countDocuments: async () => 0,
 });
 stub("models/CandyTransaction", { deleteMany: async () => calls.candyDelete++, find: () => q([]) });
+stub("models/WalletTransaction", { deleteMany: async () => calls.walletDelete++, find: () => q([]) });
+stub("utils/wallet", { adjust: async (...a) => { calls.wadjust.push(a); return a[1] < -50 ? { balance: 0, applied: 0 } : { balance: 100 + a[1], applied: a[1] }; } });
 stub("utils/reviews", { recompute: async (p) => calls.recompute.push(String(p)) });
 stub("utils/candy", { adjust: async (...a) => { calls.adjust.push(a); return a[1] < -50 ? { balance: 0, applied: 0 } : { balance: 100 + a[1], applied: a[1] }; } });
 stub("utils/email", { sendPasswordReset: async () => false });
@@ -125,4 +127,30 @@ test("delete: customer without orders is removed and their products' ratings rec
   assert.equal(r.body.mode, "deleted");
   assert.equal(calls.userDelete, 1);
   assert.deepEqual(calls.recompute.sort(), ["p1", "p2"]);
+});
+
+test("wallet: add / deduct Shyfly Pay with reason, capped, empty wallet can't go lower", async () => {
+  doc = mkUser();
+  const call = (body) => run(c.adjustWallet, { params: { id: "c1" }, body });
+  assert.equal((await call({ amount: 0 })).err.statusCode, 400);
+  assert.equal((await call({ amount: 1e9 })).err.statusCode, 400);
+  const ok = await call({ amount: 250, reason: "Goodwill" });
+  assert.equal(ok.body.applied, 250);
+  assert.equal(calls.wadjust.at(-1)[2], "Store: Goodwill");
+  assert.match(ok.res.locals.audit, /\+₹250 Shyfly Pay \(Goodwill\) → balance ₹350/);
+  assert.match((await call({ amount: -100 })).err.message, /wallet is empty/);
+});
+test("delete: a customer who still holds Shyfly Pay money can't be deleted", async () => {
+  doc = mkUser({ wallet: 120 });
+  const r = await run(c.remove, { params: { id: "c1" } });
+  assert.equal(r.err.statusCode, 400);
+  assert.match(r.err.message, /₹120 in Shyfly Pay/);
+});
+test("delete: anonymising keeps the wallet history (money records), hard delete removes it", async () => {
+  doc = mkUser(); hasOrders = true; calls.walletDelete = 0;
+  await run(c.remove, { params: { id: "c1" } });
+  assert.equal(calls.walletDelete, 0);
+  doc = mkUser(); hasOrders = false;
+  await run(c.remove, { params: { id: "c1" } });
+  assert.equal(calls.walletDelete, 1);
 });

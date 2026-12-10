@@ -8,6 +8,7 @@ const ApiError = require("../utils/ApiError");
 const { getSettings, checkPincode } = require("../utils/settings");
 const mail = require("../utils/email");
 const candy = require("../utils/candy");
+const wallet = require("../utils/wallet");
 const couponContext = require("../utils/couponContext");
 const notify = require("../utils/notify");
 const crypto2 = require("crypto");
@@ -61,9 +62,35 @@ const restock = async (lines) => {
     );
 };
 
-// Paid online order cancelled → send the money back straight away. If Razorpay refuses, it stays
-// 'refund_pending' and the admin can retry from Orders → Refund.
+// 💳 give the wallet-paid part of an order back to the wallet (once — safe to call again). Returns the ₹ credited.
+const refundWalletPart = async (order, why) => {
+  const left = Math.max(0, (order.walletUsed || 0) - (order.walletRefunded || 0));
+  if (!left || !order.user) return 0;
+  try {
+    const bal = await wallet.credit(order.user, left, "refund", why, order);
+    if (bal === null) return 0;
+    order.walletRefunded = (order.walletRefunded || 0) + left;
+    order.payment.refundedAmount = (order.payment.refundedAmount || 0) + left;
+    order.payment.refundedAt = new Date();
+    order.timeline.push({ status: order.status, note: `₹${left} returned to Shyfly Pay` });
+    return left;
+  } catch (e) {
+    console.error("wallet refund failed:", order.orderNumber, e.message);
+    return 0;
+  }
+};
+exports.refundWalletPart = refundWalletPart;
+
+// Paid order cancelled → send the money back straight away. The wallet part was already credited back to Shyfly Pay;
+// the online (Razorpay) part goes to the original payment method. If Razorpay refuses, it stays 'refund_pending'
+// and the admin can retry from Orders → Refund.
 const autoRefund = async (order) => {
+  const online = Math.max(0, (order.total || 0) - (order.walletUsed || 0));
+  if (online === 0) {
+    // paid entirely with Shyfly Pay — the wallet credit was the whole refund
+    if ((order.walletRefunded || 0) >= (order.walletUsed || 0)) order.payment.status = "refunded";
+    return;
+  }
   if (
     order.payment.method !== "razorpay" ||
     !order.payment.razorpayPaymentId ||
@@ -72,16 +99,16 @@ const autoRefund = async (order) => {
     return;
   try {
     const r = await rzp().payments.refund(order.payment.razorpayPaymentId, {
-      amount: Math.round(order.total * 100),
+      amount: Math.round(online * 100),
       notes: { order: order.orderNumber, reason: "Order cancelled" },
     });
     order.payment.status = "refunded";
     order.payment.refundId = r.id;
     order.payment.refundedAt = new Date();
-    order.payment.refundedAmount = order.total;
+    order.payment.refundedAmount = (order.walletRefunded || 0) + online;
     order.timeline.push({
       status: "cancelled",
-      note: `Refund of ₹${order.total} initiated`,
+      note: `Refund of ₹${online} initiated`,
     });
   } catch (e) {
     console.error(
@@ -116,6 +143,9 @@ const cancelAndRestock = async (order, note) => {
       console.error("candy refund failed:", order.orderNumber, e.message);
     }
   }
+  // 💳 …and the part paid with Shyfly Pay
+  const walletBack = await refundWalletPart(order, `Order ${order.orderNumber} cancelled`);
+  if (order.payment.status === "failed" && walletBack) order.payment.status = "refunded"; // nothing else was ever collected
   if (order.payment.status === "refund_pending") await autoRefund(order);
   await order.save();
 };
@@ -162,6 +192,7 @@ const publicOrder = (o) => ({
   shipping: o.shipping,
   codFee: o.codFee,
   candyUsed: o.candyUsed || 0,
+  walletUsed: o.walletUsed || 0,
   total: o.total,
   couponCode: o.couponCode,
   courier: o.courier,
@@ -319,7 +350,15 @@ exports.placeOrder = asyncHandler(async (req, res) => {
     ? candy.redeemable(req.user?.candies, afterDiscount, await candy.rules())
     : 0;
   const total = afterDiscount - candyUsed + shipping + codFee;
-  if (paymentMethod === "cod" && total > R.codMax)
+  // 💳 Shyfly Pay pays as much of the order as the balance allows. Fully covered → the order is paid on the spot.
+  const wantsWallet = !!req.body.useWallet || paymentMethod === "wallet";
+  if (wantsWallet && !req.user) throw new ApiError(401, "Please log in to pay with Shyfly Pay");
+  const walletUsed = wantsWallet ? Math.min(Math.max(0, Math.floor(req.user.wallet || 0)), total) : 0;
+  if (paymentMethod === "wallet" && walletUsed < total)
+    throw new ApiError(409, "Your Shyfly Pay balance is not enough for this order. Please review and try again.");
+  const due = total - walletUsed; // what is still to be paid by COD / online
+  const method = walletUsed > 0 && due === 0 ? "wallet" : paymentMethod;
+  if (method === "cod" && due > R.codMax)
     throw new ApiError(
       400,
       `Cash on Delivery is available up to ₹${R.codMax}. Please pay online.`,
@@ -327,7 +366,7 @@ exports.placeOrder = asyncHandler(async (req, res) => {
 
   const pin = checkPincode(S, address.pincode);
   if (!pin.serviceable) throw new ApiError(400, pin.reason);
-  if (paymentMethod === "cod" && !S.codEnabled)
+  if (method === "cod" && !S.codEnabled)
     throw new ApiError(
       400,
       "Cash on Delivery is currently unavailable. Please pay online.",
@@ -337,6 +376,8 @@ exports.placeOrder = asyncHandler(async (req, res) => {
   let couponTaken = false;
   let candyTaken = 0;
   let candyBalance = null;
+  let walletTaken = 0;
+  let walletBalance = null;
   try {
     if (coupon) {
       const r = await Coupon.updateOne(
@@ -364,20 +405,29 @@ exports.placeOrder = asyncHandler(async (req, res) => {
       shipping,
       codFee,
       candyUsed,
+      walletUsed,
       total,
       notes,
       eta: { from: pin.from, to: pin.to },
-      payment: { method: paymentMethod, status: "pending" },
-      status: "placed",
-      timeline: [
-        {
-          status: "placed",
-          note:
-            paymentMethod === "cod"
-              ? "Order placed (Cash on Delivery)"
-              : "Awaiting payment",
-        },
-      ],
+      payment:
+        method === "wallet"
+          ? { method, status: "paid", paidAt: new Date() }
+          : { method, status: "pending" },
+      status: method === "wallet" ? "confirmed" : "placed",
+      timeline:
+        method === "wallet"
+          ? [
+              { status: "placed", note: "Order placed" },
+              { status: "confirmed", note: "Paid with Shyfly Pay" },
+            ]
+          : [
+              {
+                status: "placed",
+                note:
+                  (method === "cod" ? "Order placed (Cash on Delivery)" : "Awaiting payment") +
+                  (walletUsed ? ` · ₹${walletUsed} paid with Shyfly Pay, ₹${due} to pay` : ""),
+              },
+            ],
     });
     await order.validate();
 
@@ -392,10 +442,21 @@ exports.placeOrder = asyncHandler(async (req, res) => {
       candyTaken = candyUsed;
     }
 
+    // 💳 spend from the wallet atomically — fails if the balance dropped meanwhile (e.g. two tabs)
+    if (walletUsed > 0) {
+      walletBalance = await wallet.take(req.user._id, walletUsed);
+      if (walletBalance === null)
+        throw new ApiError(
+          409,
+          "Your Shyfly Pay balance changed. Please review your order and try again.",
+        );
+      walletTaken = walletUsed;
+    }
+
     let razorpay;
-    if (paymentMethod === "razorpay") {
+    if (method === "razorpay") {
       const rzOrder = await rzp().orders.create({
-        amount: total * 100,
+        amount: due * 100,
         currency: "INR",
         receipt: order.orderNumber,
       });
@@ -416,7 +477,16 @@ exports.placeOrder = asyncHandler(async (req, res) => {
         order,
         candyBalance,
       );
-    if (paymentMethod === "cod") notify.orderPlaced(order, req);
+    if (walletTaken)
+      await wallet.log(
+        req.user._id,
+        -walletTaken,
+        "spend",
+        `Used on order ${order.orderNumber}`,
+        order,
+        walletBalance,
+      );
+    if (method === "cod" || method === "wallet") notify.orderPlaced(order, req);
     await saveAddress(req.user, address, customer);
     res
       .status(201)
@@ -426,6 +496,7 @@ exports.placeOrder = asyncHandler(async (req, res) => {
     if (couponTaken)
       await Coupon.updateOne({ _id: coupon._id }, { $inc: { usedCount: -1 } });
     if (candyTaken) await candy.give(req.user._id, candyTaken);
+    if (walletTaken) await wallet.give(req.user._id, walletTaken);
     throw e;
   }
 });
@@ -466,6 +537,7 @@ exports.razorpayWebhook = asyncHandler(async (req, res) => {
         "payment.razorpayOrderId": pay.order_id,
       });
       if (order) await markPaid(order, pay.id, req);
+      else await wallet.settleTopup(pay.order_id, pay.id); // 💳 not an order → maybe a wallet top-up
     }
   }
   res.json({ received: true });

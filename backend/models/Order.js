@@ -66,12 +66,14 @@ const orderSchema = new mongoose.Schema(
     codFee: { type: Number, default: 0 },
     candyUsed: { type: Number, default: 0 }, // 🍬 candies redeemed (1 = ₹1), already deducted from total
     candyRefunded: { type: Boolean, default: false },
+    walletUsed: { type: Number, default: 0 }, // 💳 ₹ paid from Shyfly Pay (part of `total`; the rest is COD / online)
+    walletRefunded: { type: Number, default: 0 }, // 💳 ₹ already sent back to the wallet
     candyReturned: { type: Number, default: 0 }, // 🍬 candies given back through return requests (admin decides how many)
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" }, // set when the store team entered the order (phone / WhatsApp sale)
     total: { type: Number, required: true },
     payment: {
-      // manual = paid straight to the store (UPI / cash), order entered by admin
-      method: { type: String, enum: ["cod", "razorpay", "manual"], required: true },
+      // manual = paid straight to the store (UPI / cash), order entered by admin · wallet = fully paid with Shyfly Pay
+      method: { type: String, enum: ["cod", "razorpay", "manual", "wallet"], required: true },
       status: {
         type: String,
         enum: ["pending", "paid", "failed", "refund_pending", "refunded"],

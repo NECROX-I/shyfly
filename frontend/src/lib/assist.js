@@ -4,6 +4,7 @@ import { waLink } from './format'
 
 // Shyfly Assistance — one place for the copy, so the floating sheet and the /assistance page always agree.
 export const ASSIST_STATEMENT = 'Whatever we assist you with, we do it online only.'
+export const ASSIST_AUDIENCE = 'This service is for senior citizens.'
 
 export const ASSIST_SERVICES = [
   { key: 'shopping', title: 'Shopping assistance', Icon: FiShoppingBag, text: 'We help you order groceries, clothes, medicines and household essentials online.' },
@@ -13,6 +14,7 @@ export const ASSIST_SERVICES = [
 ]
 
 export const ASSIST_TERMS = [
+  'This assistance service is meant for senior citizens.',
   'All assistance services are provided online only.',
   'We do not visit, accompany or meet anyone in person as part of assistance.',
 ]
