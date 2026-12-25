@@ -6,7 +6,7 @@ import { FiX } from 'react-icons/fi'
 import { useConfig, useLockBody } from '../lib/hooks'
 import { ASSIST_AUDIENCE, ASSIST_SERVICES, ASSIST_STATEMENT, assistLink } from '../lib/assist'
 
-// Assistance — opened from the floating button on every page. Shows the 4 services; tapping one opens WhatsApp directly.
+// Assistance — opened from the floating button (Home, Me and the Payment step). Shows the 4 services; tapping one opens WhatsApp directly.
 export default function AssistSheet({ open, onClose }) {
   const { whatsapp } = useConfig()
   useLockBody(open)

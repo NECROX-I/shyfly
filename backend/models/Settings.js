@@ -56,6 +56,8 @@ const settingsSchema = new mongoose.Schema(
         to: String,
         kind: String,
         image: String,
+        imagePublicId: String,
+        layout: String, // "circle" (photo inside the round frame) | "full" (photo fills the whole banner)
         _id: false,
       },
     ],
@@ -66,6 +68,8 @@ const settingsSchema = new mongoose.Schema(
         sub: String,
         to: String,
         kind: String,
+        image: String,
+        imagePublicId: String,
         _id: false,
       },
     ],

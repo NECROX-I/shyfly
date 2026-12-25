@@ -64,7 +64,7 @@ export default function AdminSettings() {
       </Card>
 
       <Card title="Business details" hint="Printed on invoices and shown to customers.">
-        <div className="grid gap-4 sm:grid-cols-2"><Txt label="Store name" k="storeName" f={f} set={set} /><Txt label="Legal / business name" k="businessName" f={f} set={set} /><div className="sm:col-span-2"><Txt label="Business address" k="address" f={f} set={set} /></div><Txt label="GSTIN (if registered)" k="gstin" f={f} set={set} /><Txt label="WhatsApp number (with country code, e.g. 919876543210)" k="whatsapp" f={f} set={set} /><Txt label="Support phone" k="supportPhone" f={f} set={set} /><Txt label="Support email" k="supportEmail" f={f} set={set} /></div>
+        <div className="grid gap-4 sm:grid-cols-2"><Txt label="Store name" k="storeName" f={f} set={set} /><Txt label="Legal / business name" k="businessName" f={f} set={set} /><div className="sm:col-span-2"><Txt label="Business address" k="address" f={f} set={set} /></div><Txt label="GSTIN (if registered)" k="gstin" f={f} set={set} /><Txt label="WhatsApp number for Assistance (with country code, e.g. 919876543210)" k="whatsapp" f={f} set={set} /><Txt label="Support phone" k="supportPhone" f={f} set={set} /><Txt label="Support email" k="supportEmail" f={f} set={set} /></div>
       </Card>
 
       <Card title="Order alerts" hint="New orders, return requests and contact messages are emailed here (needs email sending to be set up — see the checklist above).">

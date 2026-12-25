@@ -41,8 +41,9 @@ exports.storeConfig = asyncHandler(async (req, res) => {
         max: S.deliveryMaxDays + S.processingDays,
       },
       content: {
-        heroSlides: S.heroSlides,
-        promoTiles: S.promoTiles,
+        // the Cloudinary ids are admin-only housekeeping — never sent to shoppers
+        heroSlides: S.heroSlides.map(({ imagePublicId, ...h }) => h),
+        promoTiles: S.promoTiles.map(({ imagePublicId, ...t }) => t),
         specialTiles: {
           newIn: {
             label: S.specialTiles.newIn.label,

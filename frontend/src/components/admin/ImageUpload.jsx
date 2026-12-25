@@ -10,6 +10,7 @@ export default function ImageUpload({
   onChange,
   round = true,
   size = "h-24 w-24",
+  hint = "Auto-cropped square · JPG / PNG / WebP · max 6 MB",
 }) {
   const file = useRef();
   const [busy, setBusy] = useState(false);
@@ -81,9 +82,7 @@ export default function ImageUpload({
             </button>
           )}
         </div>
-        <p className="text-xs text-plum-700/60">
-          Auto-cropped square · JPG / PNG / WebP · max 6 MB
-        </p>
+        <p className="text-xs text-plum-700/60">{hint}</p>
       </div>
     </div>
   );

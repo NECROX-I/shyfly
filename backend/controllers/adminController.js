@@ -785,29 +785,43 @@ exports.updateSettings = asyncHandler(async (req, res) => {
         ? `/${x}`
         : "/shop";
   };
+  // photos on the home page: an https link (pasted or uploaded to Cloudinary) or a site path like /banner.jpg.
+  // The Cloudinary id is kept only while the photo is the uploaded one, so replaced/removed uploads can be freed after the save.
+  const photo = (x, publicId, where) => {
+    const image = str(x, 500);
+    if (image && !/^(https?:\/\/|\/)/i.test(image))
+      throw new ApiError(400, `${where}: the photo must be a link starting with https://`);
+    return { image, imagePublicId: image ? str(publicId, 200) : "" };
+  };
   if (Array.isArray(b.heroSlides))
     set.heroSlides = b.heroSlides
       .slice(0, 6)
-      .map((h) => ({
-        eyebrow: str(h.eyebrow, 40),
-        title1: str(h.title1, 40),
-        title2: str(h.title2, 40),
-        sub: str(h.sub, 220),
-        cta: str(h.cta, 30) || "Shop now",
-        to: link(h.to),
-        kind: KINDS.includes(h.kind) ? h.kind : "ornaments",
-        image: str(h.image, 500),
-      }))
-      .filter((h) => h.title1 || h.title2);
+      .map((h, i) => {
+        const p = photo(h.image, h.imagePublicId, `Banner slide ${i + 1}`);
+        return {
+          eyebrow: str(h.eyebrow, 40),
+          title1: str(h.title1, 40),
+          title2: str(h.title2, 40),
+          sub: str(h.sub, 220),
+          cta: str(h.cta, 30) || "Shop now",
+          to: link(h.to),
+          kind: KINDS.includes(h.kind) ? h.kind : "ornaments",
+          ...p,
+          layout: h.layout === "full" && p.image ? "full" : "circle",
+        };
+      })
+      // a slide needs words — or, for a full-photo poster, just the photo
+      .filter((h) => h.title1 || h.title2 || (h.layout === "full" && h.image));
   if (Array.isArray(b.promoTiles))
     set.promoTiles = b.promoTiles
-      .slice(0, 4)
-      .map((t) => ({
+      .slice(0, 6)
+      .map((t, i) => ({
         tag: str(t.tag, 16),
         label: str(t.label, 60),
         sub: str(t.sub, 30),
         to: link(t.to),
         kind: KINDS.includes(t.kind) ? t.kind : "ornaments",
+        ...photo(t.image, t.imagePublicId, `Promo tile ${i + 1}`),
       }))
       .filter((t) => t.label);
   if (b.specialTiles && typeof b.specialTiles === "object") {
@@ -848,12 +862,24 @@ exports.updateSettings = asyncHandler(async (req, res) => {
     );
   if (typeof b.footerTagline === "string")
     set.footerTagline = str(b.footerTagline, 250);
-  await Settings.findOneAndUpdate(
+  const before = await Settings.findOneAndUpdate(
     { key: "main" },
     { $set: set },
     { upsert: true, setDefaultsOnInsert: true },
-  );
+  ); // returns the document as it was before this save
   invalidate();
+  // free the Cloudinary files of home-page photos that were replaced or removed (only after the save went through)
+  if (set.heroSlides || set.promoTiles) {
+    const photos = (d) => [...(d.heroSlides || []), ...(d.promoTiles || [])];
+    const now = photos({
+      heroSlides: set.heroSlides ?? before?.heroSlides,
+      promoTiles: set.promoTiles ?? before?.promoTiles,
+    });
+    const used = new Set(now.map((x) => x.imagePublicId).filter(Boolean));
+    for (const old of photos(before || {}))
+      if (old.imagePublicId && !used.has(old.imagePublicId))
+        cloud.destroy(old.imagePublicId);
+  }
   res.locals.audit = `Settings: ${Object.keys(set).join(", ")}`;
   res.json({ success: true, settings: await getSettings() });
 });
